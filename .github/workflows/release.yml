@@ -87,12 +87,17 @@ jobs:
           -p:Version=${{ steps.version.outputs.version }}
 
       - name: Pack
-        run: >
-          dotnet pack src/WordMcp.McpServer/WordMcp.McpServer.csproj
-          --configuration Release
-          --no-build
-          -p:Version=${{ steps.version.outputs.version }}
-          --output ${{ github.workspace }}/artifacts
+        run: |
+          dotnet pack src/WordMcp.McpServer/WordMcp.McpServer.csproj `
+            --configuration Release `
+            --no-build `
+            -p:Version=${{ steps.version.outputs.version }} `
+            --output ${{ github.workspace }}/artifacts
+          dotnet pack src/WordMcp.CLI/WordMcp.CLI.csproj `
+            --configuration Release `
+            --no-build `
+            -p:Version=${{ steps.version.outputs.version }} `
+            --output ${{ github.workspace }}/artifacts
 
       # The MCP registry rejects a server.json whose version disagrees with the package, and it
       # verifies package ownership through an mcp-name marker in the packaged readme. Both only
@@ -101,7 +106,8 @@ jobs:
         shell: pwsh
         run: |
           $expected = '${{ steps.version.outputs.version }}'
-          $package = Get-ChildItem "${{ github.workspace }}/artifacts/*.nupkg" | Select-Object -First 1
+          $package = Get-ChildItem "${{ github.workspace }}/artifacts/WordMcp.McpServer.*.nupkg" | Select-Object -First 1
+          if (-not $package) { throw "The WordMcp.McpServer package was not produced." }
           Add-Type -AssemblyName System.IO.Compression.FileSystem
 
           $zip = [System.IO.Compression.ZipFile]::OpenRead($package.FullName)
@@ -181,11 +187,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # PowerShell does not expand wildcards for external commands, so the asset is resolved here.
-          $package = Get-ChildItem "${{ github.workspace }}/artifacts/*.nupkg" | Select-Object -First 1
+          # PowerShell does not expand wildcards for external commands, so assets are resolved here.
+          $packages = @(Get-ChildItem "${{ github.workspace }}/artifacts/*.nupkg")
+          if ($packages.Count -lt 2) { throw "Expected both MCP server and CLI packages." }
 
           $arguments = @(
-            'release', 'create', '${{ github.ref_name }}', $package.FullName,
+            'release', 'create', '${{ github.ref_name }}'
+          )
+          $arguments += @($packages.FullName)
+          $arguments += @(
             '--title', 'v${{ steps.version.outputs.version }}',
             '--generate-notes'
           )

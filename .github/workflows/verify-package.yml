@@ -65,6 +65,37 @@ jobs:
           & "${{ github.workspace }}/toolcheck/mcp-word.exe" --version
           if ($LASTEXITCODE -ne 0) { throw "mcp-word --version failed." }
 
+      - name: Install the published CLI
+        shell: pwsh
+        run: |
+          $version = '${{ inputs.version }}'
+
+          $arguments = @(
+            'tool', 'install', 'WordMcp.CLI',
+            '--tool-path', "${{ github.workspace }}/clicheck",
+            '--source', 'https://api.nuget.org/v3/index.json'
+          )
+          if ($version) { $arguments += @('--version', $version) }
+
+          $attempts = 20
+          for ($i = 1; $i -le $attempts; $i++) {
+            dotnet @arguments
+            if ($LASTEXITCODE -eq 0) { break }
+
+            if ($i -eq $attempts) { throw "Could not install WordMcp.CLI $version from nuget.org." }
+            Write-Host "Attempt $i failed, retrying in 20s."
+            Start-Sleep -Seconds 20
+          }
+
+      - name: Smoke test the published CLI
+        shell: pwsh
+        run: |
+          & "${{ github.workspace }}/clicheck/wordcli.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "wordcli --version failed." }
+
+          & "${{ github.workspace }}/clicheck/wordcli.exe" text replace --help
+          if ($LASTEXITCODE -ne 0) { throw "wordcli generated command help failed." }
+
       # The runner has no Word, so the handshake is the deepest check possible here:
       # it starts the server and lists the tools without touching a document.
       - name: MCP handshake

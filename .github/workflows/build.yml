@@ -67,7 +67,9 @@ jobs:
           global-json-file: global.json
 
       - name: Pack
-        run: dotnet pack src/WordMcp.McpServer/WordMcp.McpServer.csproj --configuration Release --output ${{ github.workspace }}/artifacts
+        run: |
+          dotnet pack src/WordMcp.McpServer/WordMcp.McpServer.csproj --configuration Release --output ${{ github.workspace }}/artifacts
+          dotnet pack src/WordMcp.CLI/WordMcp.CLI.csproj --configuration Release --output ${{ github.workspace }}/artifacts
 
       - name: Upload package
         uses: actions/upload-artifact@v7
@@ -99,6 +101,11 @@ jobs:
             --configfile $config
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+          dotnet tool install WordMcp.CLI `
+            --tool-path "${{ github.workspace }}/clicheck" `
+            --configfile $config
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # The runner has no Word, so the handshake is the deepest check possible here:
       # it starts the server and lists the tools without touching a document.
       - name: Smoke test the packed tool
@@ -106,6 +113,12 @@ jobs:
         run: |
           & "${{ github.workspace }}/toolcheck/mcp-word.exe" --version
           if ($LASTEXITCODE -ne 0) { throw "mcp-word --version failed." }
+
+          & "${{ github.workspace }}/clicheck/wordcli.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "wordcli --version failed." }
+
+          & "${{ github.workspace }}/clicheck/wordcli.exe" text replace --help
+          if ($LASTEXITCODE -ne 0) { throw "wordcli generated command help failed." }
 
           pwsh -NoProfile -File .github/smoke-test.ps1 -Command "${{ github.workspace }}/toolcheck/mcp-word.exe"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
