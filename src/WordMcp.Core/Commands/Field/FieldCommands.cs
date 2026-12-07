@@ -213,6 +213,224 @@ public sealed class FieldCommands : IFieldCommands
         });
     }
 
+    /// <inheritdoc />
+    public FieldResult InsertCrossReference(
+        IWordBatch batch,
+        string referenceType,
+        string referenceItem,
+        string referenceKind = "text",
+        int? paragraphIndex = null,
+        bool insertAsHyperlink = true)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentException.ThrowIfNullOrWhiteSpace(referenceItem);
+        if (paragraphIndex is int p)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(p, 1);
+        }
+
+        int wdRefType = WordConversions.ToWdReferenceType(referenceType);
+        int wdRefKind = WordConversions.ToWdReferenceKind(referenceKind);
+
+        object refItemValue = wdRefType == ComInteropConstants.WdRefTypeBookmark
+            ? referenceItem
+            : int.TryParse(referenceItem, System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out int itemIdx) && itemIdx >= 1
+                ? itemIdx
+                : throw new ArgumentException(
+                    $"referenceItem must be a 1-based integer for '{referenceType}' (got '{referenceItem}').",
+                    nameof(referenceItem));
+
+        return batch.Execute((ctx, ct) =>
+        {
+            dynamic doc = ctx.Document;
+            dynamic range = ResolveAppendOrParagraphRange(doc, paragraphIndex);
+            range.InsertCrossReference(
+                ReferenceType: wdRefType,
+                ReferenceKind: wdRefKind,
+                ReferenceItem: refItemValue,
+                InsertAsHyperlink: insertAsHyperlink,
+                IncludePosition: false,
+                SeparateNumbers: false,
+                SeparatorString: " ");
+
+            return new FieldResult
+            {
+                UpdatedCount = 1,
+                Message = $"Inserted {referenceType} cross-reference to '{referenceItem}'."
+            };
+        });
+    }
+
+    /// <inheritdoc />
+    public FieldResult InsertTableOfFigures(
+        IWordBatch batch,
+        string captionLabel = "Figure",
+        int? paragraphIndex = null,
+        bool includeLabelAndNumber = true,
+        bool includePageNumbers = true,
+        bool useHyperlinks = true)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentException.ThrowIfNullOrWhiteSpace(captionLabel);
+        if (paragraphIndex is int p)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(p, 1);
+        }
+
+        return batch.Execute((ctx, ct) =>
+        {
+            dynamic doc = ctx.Document;
+            dynamic range = ResolveInsertRange(doc, paragraphIndex);
+            dynamic tof = doc.TablesOfFigures.Add(
+                Range: range,
+                Caption: captionLabel,
+                IncludeLabel: includeLabelAndNumber,
+                UseHeadingStyles: false,
+                IncludePageNumbers: includePageNumbers,
+                RightAlignPageNumbers: true,
+                UseHyperlinks: useHyperlinks);
+
+            tof.Update();
+
+            return new FieldResult
+            {
+                UpdatedCount = 1,
+                Message = $"Table of figures for caption '{captionLabel}' inserted."
+            };
+        });
+    }
+
+    /// <inheritdoc />
+    public FieldResult InsertBibliography(IWordBatch batch, int? paragraphIndex = null, string? style = null)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        if (paragraphIndex is int p)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(p, 1);
+        }
+
+        return batch.Execute((ctx, ct) =>
+        {
+            dynamic doc = ctx.Document;
+            if (!string.IsNullOrWhiteSpace(style))
+            {
+                doc.Bibliography.BibliographyStyle = style;
+            }
+
+            dynamic range = ResolveAppendOrParagraphRange(doc, paragraphIndex);
+            dynamic field = doc.Fields.Add(range, ComInteropConstants.WdFieldBibliography);
+            field.Update();
+
+            return new FieldResult
+            {
+                UpdatedCount = 1,
+                Message = "Bibliography field inserted."
+            };
+        });
+    }
+
+    /// <inheritdoc />
+    public FieldResult MarkIndexEntry(
+        IWordBatch batch,
+        string text,
+        string entry,
+        string? subEntry = null,
+        bool markAll = false)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        ArgumentException.ThrowIfNullOrWhiteSpace(entry);
+
+        string fullEntry = string.IsNullOrWhiteSpace(subEntry) ? entry : $"{entry}:{subEntry}";
+
+        return batch.Execute((ctx, ct) =>
+        {
+            dynamic doc = ctx.Document;
+            dynamic range = doc.Content.Duplicate;
+            dynamic find = range.Find;
+            find.ClearFormatting();
+
+            bool found = (bool)find.Execute(text);
+            if (!found)
+            {
+                throw new InvalidOperationException($"Text '{text}' was not found in the document.");
+            }
+
+            if (markAll)
+            {
+                doc.Indexes.MarkAllEntries(range, Entry: fullEntry);
+            }
+            else
+            {
+                doc.Indexes.MarkEntry(range, Entry: fullEntry);
+            }
+
+            return new FieldResult
+            {
+                UpdatedCount = 1,
+                Message = $"Marked index entry '{fullEntry}' for '{text}'."
+            };
+        });
+    }
+
+    /// <inheritdoc />
+    public FieldResult InsertIndex(
+        IWordBatch batch,
+        int? paragraphIndex = null,
+        int columns = 2,
+        string headingSeparator = "letter")
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentOutOfRangeException.ThrowIfLessThan(columns, 1);
+        if (paragraphIndex is int p)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(p, 1);
+        }
+
+        int wdSep = WordConversions.ToWdHeadingSeparator(headingSeparator);
+
+        return batch.Execute((ctx, ct) =>
+        {
+            dynamic doc = ctx.Document;
+            dynamic range = ResolveAppendOrParagraphRange(doc, paragraphIndex);
+            dynamic index = doc.Indexes.Add(
+                Range: range,
+                HeadingSeparator: wdSep,
+                RightAlignPageNumbers: true,
+                NumberOfColumns: columns);
+            index.Update();
+
+            return new FieldResult
+            {
+                UpdatedCount = 1,
+                Message = $"Index inserted with {columns} column(s)."
+            };
+        });
+    }
+
+    private static dynamic ResolveAppendOrParagraphRange(dynamic doc, int? paragraphIndex)
+    {
+        if (paragraphIndex is int idx)
+        {
+            int total = (int)doc.Paragraphs.Count;
+            if (idx > total)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(paragraphIndex),
+                    $"Paragraph {idx} does not exist. The document has {total} paragraph(s).");
+            }
+
+            dynamic paraRange = doc.Paragraphs[idx].Range;
+            paraRange.Collapse(ComInteropConstants.WdCollapseEnd);
+            return paraRange;
+        }
+
+        dynamic end = doc.Content;
+        end.Collapse(ComInteropConstants.WdCollapseEnd);
+        return end;
+    }
+
     private static bool ParsePosition(string position)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(position);

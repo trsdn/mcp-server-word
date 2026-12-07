@@ -89,4 +89,115 @@ public interface ITableCommands
     /// <returns>The updated table.</returns>
     [ServiceAction("set-style")]
     TableResult SetStyle(IWordBatch batch, int index, string style);
+
+    /// <summary>
+    /// Merges a rectangular range of cells into a single cell.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="index">1-based table index.</param>
+    /// <param name="startRow">1-based start row.</param>
+    /// <param name="startColumn">1-based start column.</param>
+    /// <param name="endRow">1-based end row.</param>
+    /// <param name="endColumn">1-based end column.</param>
+    /// <returns>The updated table.</returns>
+    [ServiceAction("merge-cells")]
+    TableResult MergeCells(IWordBatch batch, int index, int startRow, int startColumn, int endRow, int endColumn);
+
+    /// <summary>
+    /// Splits a single cell into multiple rows and/or columns.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="index">1-based table index.</param>
+    /// <param name="row">1-based row number.</param>
+    /// <param name="column">1-based column number.</param>
+    /// <param name="rows">Number of rows to split into. Defaults to 1.</param>
+    /// <param name="columns">Number of columns to split into. Defaults to 2.</param>
+    /// <returns>The updated table.</returns>
+    [ServiceAction("split-cell")]
+    TableResult SplitCell(IWordBatch batch, int index, int row, int column, int rows = 1, int columns = 2);
+
+    /// <summary>
+    /// Sets the preferred width of a column in points.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="index">1-based table index.</param>
+    /// <param name="column">1-based column number.</param>
+    /// <param name="width">Column width in points (72 pt = 1 inch).</param>
+    /// <returns>The result of the operation.</returns>
+    [ServiceAction("set-column-width")]
+    OperationResult SetColumnWidth(IWordBatch batch, int index, int column, double width);
+
+    /// <summary>
+    /// Applies shading, borders or vertical alignment to one cell or a rectangular cell range.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="index">1-based table index.</param>
+    /// <param name="row">1-based start row.</param>
+    /// <param name="column">1-based start column.</param>
+    /// <param name="endRow">Optional 1-based end row; defaults to <paramref name="row"/>.</param>
+    /// <param name="endColumn">Optional 1-based end column; defaults to <paramref name="column"/>.</param>
+    /// <param name="shadingColor">Optional background shading colour in hex, for example <c>#E8F1FA</c>.</param>
+    /// <param name="borderStyle">Optional border style: <c>none</c>, <c>single</c>, <c>dot</c>, <c>dash</c> or <c>double</c>.</param>
+    /// <param name="borderColor">Optional border colour in hex, for example <c>#0078D4</c>.</param>
+    /// <param name="verticalAlignment">Optional vertical alignment: <c>top</c>, <c>center</c> or <c>bottom</c>.</param>
+    /// <returns>The result of the operation.</returns>
+    [ServiceAction("format-cell")]
+    OperationResult FormatCell(
+        IWordBatch batch,
+        int index,
+        int row,
+        int column,
+        int? endRow = null,
+        int? endColumn = null,
+        string? shadingColor = null,
+        string? borderStyle = null,
+        string? borderColor = null,
+        string? verticalAlignment = null);
+
+    /// <summary>
+    /// Marks or unmarks a row as a repeating table header row across page breaks.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="index">1-based table index.</param>
+    /// <param name="row">1-based row number. Defaults to 1.</param>
+    /// <param name="repeat">Whether to repeat this row at the top of each page. Defaults to <c>true</c>.</param>
+    /// <returns>The result of the operation.</returns>
+    [ServiceAction("set-header-row")]
+    OperationResult SetHeaderRow(IWordBatch batch, int index, int row = 1, bool repeat = true);
+
+    /// <summary>
+    /// Sorts the rows of a table by a column.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="index">1-based table index.</param>
+    /// <param name="column">1-based column number to sort by. Defaults to 1.</param>
+    /// <param name="ascending">Whether to sort ascending (<c>true</c>) or descending (<c>false</c>).</param>
+    /// <param name="excludeHeader">Whether to keep the first row fixed as a header. Defaults to <c>true</c>.</param>
+    /// <param name="sortType">Sort comparison type: <c>text</c>, <c>number</c> or <c>date</c>.</param>
+    /// <returns>The updated table.</returns>
+    [ServiceAction("sort")]
+    TableResult Sort(
+        IWordBatch batch,
+        int index,
+        int column = 1,
+        bool ascending = true,
+        bool excludeHeader = true,
+        string sortType = "text");
+
+    /// <summary>
+    /// Converts a contiguous range of paragraphs into a table.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="startParagraph">1-based first paragraph index.</param>
+    /// <param name="endParagraph">1-based last paragraph index.</param>
+    /// <param name="separator">Field separator: <c>tab</c>, <c>comma</c>, <c>paragraph</c> or a single character such as <c>;</c>.</param>
+    /// <param name="style">Optional table style name, for example <c>Table Grid</c>.</param>
+    /// <returns>The created table.</returns>
+    [ServiceAction("convert-from-text")]
+    TableResult ConvertFromText(
+        IWordBatch batch,
+        int startParagraph,
+        int endParagraph,
+        string separator = "tab",
+        string? style = null);
 }

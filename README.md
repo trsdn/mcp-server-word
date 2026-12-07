@@ -61,6 +61,28 @@ dotnet pack src\WordMcp.McpServer\WordMcp.McpServer.csproj -c Release -o artifac
 dotnet tool install --global --add-source .\artifacts WordMcp.McpServer
 ```
 
+### As a command-line tool
+
+Install the scripting CLI as a separate .NET tool:
+
+```powershell
+dotnet tool install --global WordMcp.CLI
+```
+
+This installs `wordcli`, which exposes the same document operations without requiring an MCP
+client:
+
+```powershell
+wordcli session open "C:\Documents\report.docx"
+wordcli document get-info --session <SESSION_ID>
+wordcli text replace -s <SESSION_ID> --search-text "draft" --replace-text "final"
+wordcli session close <SESSION_ID> --save
+```
+
+The first document command starts a background service so Word sessions survive across separate
+`wordcli` invocations. Run `wordcli --help` or `wordcli <category> --help` for the full command
+and option list. See [`src/WordMcp.CLI/README.md`](src/WordMcp.CLI/README.md) for details.
+
 ### Without installing
 
 The server is listed in the [MCP registry](https://registry.modelcontextprotocol.io/v0/servers?search=mcp-server-word) as `io.github.trsdn/mcp-server-word`. Clients that resolve packages themselves can run it through `dnx`, which fetches the version on demand instead of keeping a global tool around:
@@ -505,8 +527,10 @@ dotnet test WordMcp.sln --filter "Category!=RequiresWord"
 | `src/WordMcp.Generators.Shared` | Source files shared by the generators; not a project of its own |
 | `src/WordMcp.Generators.Mcp` | Roslyn source generator that emits the MCP tool classes |
 | `src/WordMcp.McpServer` | stdio MCP server exposing the fifteen tools |
+| `src/WordMcp.CLI` | Packaged `wordcli` scripting interface over the shared session service |
 | `tests/WordMcp.Core.Tests` | Unit tests plus integration tests against a real Word |
 | `tests/WordMcp.McpServer.Tests` | Tool-layer unit tests, no Word required |
+| `tests/WordMcp.CLI.Tests` | CLI catalog and argument-contract tests |
 
 ### Generated tool layer
 

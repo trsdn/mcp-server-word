@@ -59,6 +59,15 @@ public static class ComInteropConstants
     /// <summary>PDF (.pdf). WdSaveFormat.wdFormatPDF = 17.</summary>
     public const int WdFormatPdf = 17;
 
+    /// <summary>XPS (.xps). WdSaveFormat.wdFormatXPS = 18.</summary>
+    public const int WdFormatXps = 18;
+
+    /// <summary>Open XML Flat XML (.xml). WdSaveFormat.wdFormatFlatXML = 19.</summary>
+    public const int WdFormatFlatXml = 19;
+
+    /// <summary>OpenDocument Text (.odt). WdSaveFormat.wdFormatOpenDocumentText = 23.</summary>
+    public const int WdFormatOpenDocumentText = 23;
+
     #endregion
 
     #region Word enumerations
@@ -357,6 +366,310 @@ public static class ComInteropConstants
 
     /// <summary>WdContentControlType.wdContentControlRepeatingSection = 9.</summary>
     public const int WdContentControlRepeatingSection = 9;
+
+    #endregion
+
+    #region Breaks, formatting, tabs and layout
+
+    /// <summary>WdBreakType.wdLineBreak = 6.</summary>
+    public const int WdLineBreak = 6;
+
+    /// <summary>WdBreakType.wdPageBreak = 7.</summary>
+    public const int WdPageBreak = 7;
+
+    /// <summary>WdBreakType.wdColumnBreak = 8.</summary>
+    public const int WdColumnBreak = 8;
+
+    /// <summary>WdLineSpacing.wdLineSpaceSingle = 0.</summary>
+    public const int WdLineSpaceSingle = 0;
+
+    /// <summary>WdLineSpacing.wdLineSpace1pt5 = 1.</summary>
+    public const int WdLineSpace1pt5 = 1;
+
+    /// <summary>WdLineSpacing.wdLineSpaceDouble = 2.</summary>
+    public const int WdLineSpaceDouble = 2;
+
+    /// <summary>WdLineSpacing.wdLineSpaceAtLeast = 3.</summary>
+    public const int WdLineSpaceAtLeast = 3;
+
+    /// <summary>WdLineSpacing.wdLineSpaceMultiple = 5.</summary>
+    public const int WdLineSpaceMultiple = 5;
+
+    /// <summary>WdTabAlignment.wdAlignTabLeft = 0.</summary>
+    public const int WdAlignTabLeft = 0;
+
+    /// <summary>WdTabAlignment.wdAlignTabCenter = 1.</summary>
+    public const int WdAlignTabCenter = 1;
+
+    /// <summary>WdTabAlignment.wdAlignTabRight = 2.</summary>
+    public const int WdAlignTabRight = 2;
+
+    /// <summary>WdTabAlignment.wdAlignTabDecimal = 3.</summary>
+    public const int WdAlignTabDecimal = 3;
+
+    /// <summary>WdTabAlignment.wdAlignTabBar = 4.</summary>
+    public const int WdAlignTabBar = 4;
+
+    /// <summary>WdTabLeader.wdTabLeaderSpaces = 0.</summary>
+    public const int WdTabLeaderSpaces = 0;
+
+    /// <summary>WdTabLeader.wdTabLeaderDots = 1.</summary>
+    public const int WdTabLeaderDots = 1;
+
+    /// <summary>WdTabLeader.wdTabLeaderDashes = 2.</summary>
+    public const int WdTabLeaderDashes = 2;
+
+    /// <summary>WdTabLeader.wdTabLeaderLines = 3.</summary>
+    public const int WdTabLeaderLines = 3;
+
+    /// <summary>WdNumberingRule.wdRestartContinuous = 0.</summary>
+    public const int WdRestartContinuous = 0;
+
+    /// <summary>WdNumberingRule.wdRestartSection = 1.</summary>
+    public const int WdRestartSection = 1;
+
+    /// <summary>WdNumberingRule.wdRestartPage = 2.</summary>
+    public const int WdRestartPage = 2;
+
+    #endregion
+
+    #region Tables (borders, alignment, sort, convert)
+
+    /// <summary>WdLineStyle.wdLineStyleNone = 0.</summary>
+    public const int WdLineStyleNone = 0;
+
+    /// <summary>WdLineStyle.wdLineStyleSingle = 1.</summary>
+    public const int WdLineStyleSingle = 1;
+
+    /// <summary>WdLineStyle.wdLineStyleDot = 2.</summary>
+    public const int WdLineStyleDot = 2;
+
+    /// <summary>WdLineStyle.wdLineStyleDashSmallGap = 3.</summary>
+    public const int WdLineStyleDashSmallGap = 3;
+
+    /// <summary>WdLineStyle.wdLineStyleDouble = 7.</summary>
+    public const int WdLineStyleDouble = 7;
+
+    /// <summary>WdCellVerticalAlignment.wdCellAlignVerticalTop = 0.</summary>
+    public const int WdCellAlignVerticalTop = 0;
+
+    /// <summary>WdCellVerticalAlignment.wdCellAlignVerticalCenter = 1.</summary>
+    public const int WdCellAlignVerticalCenter = 1;
+
+    /// <summary>WdCellVerticalAlignment.wdCellAlignVerticalBottom = 3.</summary>
+    public const int WdCellAlignVerticalBottom = 3;
+
+    /// <summary>WdSortOrder.wdSortOrderAscending = 0.</summary>
+    public const int WdSortOrderAscending = 0;
+
+    /// <summary>WdSortOrder.wdSortOrderDescending = 1.</summary>
+    public const int WdSortOrderDescending = 1;
+
+    /// <summary>WdSortFieldType.wdSortFieldAlphanumeric = 0.</summary>
+    public const int WdSortFieldAlphanumeric = 0;
+
+    /// <summary>WdSortFieldType.wdSortFieldNumeric = 1.</summary>
+    public const int WdSortFieldNumeric = 1;
+
+    /// <summary>WdSortFieldType.wdSortFieldDate = 2.</summary>
+    public const int WdSortFieldDate = 2;
+
+    /// <summary>WdTableFieldSeparator.wdSeparateByParagraphs = 0.</summary>
+    public const int WdSeparateByParagraphs = 0;
+
+    /// <summary>WdTableFieldSeparator.wdSeparateByTabs = 1.</summary>
+    public const int WdSeparateByTabs = 1;
+
+    /// <summary>WdTableFieldSeparator.wdSeparateByCommas = 2.</summary>
+    public const int WdSeparateByCommas = 2;
+
+    #endregion
+
+    #region References, views, protection and inspection
+
+    /// <summary>WdFieldType.wdFieldMergeField = 59.</summary>
+    public const int WdFieldMergeField = 59;
+
+    /// <summary>WdFieldType.wdFieldBibliography = 97.</summary>
+    public const int WdFieldBibliography = 97;
+
+    /// <summary>WdReferenceType.wdRefTypeNumberedItem = 0.</summary>
+    public const int WdRefTypeNumberedItem = 0;
+
+    /// <summary>WdReferenceType.wdRefTypeHeading = 1.</summary>
+    public const int WdRefTypeHeading = 1;
+
+    /// <summary>WdReferenceType.wdRefTypeBookmark = 2.</summary>
+    public const int WdRefTypeBookmark = 2;
+
+    /// <summary>WdReferenceType.wdRefTypeFootnote = 3.</summary>
+    public const int WdRefTypeFootnote = 3;
+
+    /// <summary>WdReferenceType.wdRefTypeEndnote = 4.</summary>
+    public const int WdRefTypeEndnote = 4;
+
+    /// <summary>WdReferenceKind.wdContentText = -1.</summary>
+    public const int WdRefKindContentText = -1;
+
+    /// <summary>WdReferenceKind.wdNumberFullContext = -4.</summary>
+    public const int WdRefKindNumberFullContext = -4;
+
+    /// <summary>WdReferenceKind.wdEntireCaption = 2.</summary>
+    public const int WdRefKindEntireCaption = 2;
+
+    /// <summary>WdReferenceKind.wdPageNumber = 7.</summary>
+    public const int WdRefKindPageNumber = 7;
+
+    /// <summary>WdReferenceKind.wdPosition = 15.</summary>
+    public const int WdRefKindPosition = 15;
+
+    /// <summary>WdHeadingSeparator.wdHeadingSeparatorNone = 0.</summary>
+    public const int WdHeadingSeparatorNone = 0;
+
+    /// <summary>WdHeadingSeparator.wdHeadingSeparatorBlankLine = 1.</summary>
+    public const int WdHeadingSeparatorBlankLine = 1;
+
+    /// <summary>WdHeadingSeparator.wdHeadingSeparatorLetter = 2.</summary>
+    public const int WdHeadingSeparatorLetter = 2;
+
+    /// <summary>WdViewType.wdNormalView (Draft) = 1.</summary>
+    public const int WdNormalView = 1;
+
+    /// <summary>WdViewType.wdOutlineView = 2.</summary>
+    public const int WdOutlineView = 2;
+
+    /// <summary>WdViewType.wdPrintView = 3.</summary>
+    public const int WdPrintView = 3;
+
+    /// <summary>WdViewType.wdWebView = 6.</summary>
+    public const int WdWebView = 6;
+
+    /// <summary>WdViewType.wdReadView = 7.</summary>
+    public const int WdReadView = 7;
+
+    /// <summary>WdProtectionType.wdNoProtection = -1.</summary>
+    public const int WdNoProtection = -1;
+
+    /// <summary>WdProtectionType.wdAllowOnlyRevisions = 0.</summary>
+    public const int WdAllowOnlyRevisions = 0;
+
+    /// <summary>WdProtectionType.wdAllowOnlyComments = 1.</summary>
+    public const int WdAllowOnlyComments = 1;
+
+    /// <summary>WdProtectionType.wdAllowOnlyFormFields = 2.</summary>
+    public const int WdAllowOnlyFormFields = 2;
+
+    /// <summary>WdProtectionType.wdAllowOnlyReading = 3.</summary>
+    public const int WdAllowOnlyReading = 3;
+
+    /// <summary>WdRemoveDocInfoType.wdRDIComments = 1.</summary>
+    public const int WdRdiComments = 1;
+
+    /// <summary>WdRemoveDocInfoType.wdRDIRevisions = 2.</summary>
+    public const int WdRdiRevisions = 2;
+
+    /// <summary>WdRemoveDocInfoType.wdRDIRemovePersonalInformation = 4.</summary>
+    public const int WdRdiPersonalInfo = 4;
+
+    /// <summary>WdRemoveDocInfoType.wdRDIDocumentProperties = 8.</summary>
+    public const int WdRdiDocumentProperties = 8;
+
+    /// <summary>WdRemoveDocInfoType.wdRDIInkAnnotations = 11.</summary>
+    public const int WdRdiInkAnnotations = 11;
+
+    /// <summary>WdRemoveDocInfoType.wdRDIAll = 99.</summary>
+    public const int WdRdiAll = 99;
+
+    /// <summary>WdMailMergeDestination.wdSendToNewDocument = 0.</summary>
+    public const int WdSendToNewDocument = 0;
+
+    #endregion
+
+    #region Shapes, charts, building blocks and VBA
+
+    /// <summary>MsoTextOrientation.msoTextOrientationHorizontal = 1.</summary>
+    public const int MsoTextOrientationHorizontal = 1;
+
+    /// <summary>MsoAutoShapeType.msoShapeRectangle = 1.</summary>
+    public const int MsoShapeRectangle = 1;
+
+    /// <summary>MsoAutoShapeType.msoShapeDiamond = 4.</summary>
+    public const int MsoShapeDiamond = 4;
+
+    /// <summary>MsoAutoShapeType.msoShapeRoundedRectangle = 5.</summary>
+    public const int MsoShapeRoundedRectangle = 5;
+
+    /// <summary>MsoAutoShapeType.msoShapeOval = 9.</summary>
+    public const int MsoShapeOval = 9;
+
+    /// <summary>MsoAutoShapeType.msoShapeRightArrow = 33.</summary>
+    public const int MsoShapeRightArrow = 33;
+
+    /// <summary>MsoAutoShapeType.msoShapeLeftArrow = 34.</summary>
+    public const int MsoShapeLeftArrow = 34;
+
+    /// <summary>MsoAutoShapeType.msoShapeUpArrow = 35.</summary>
+    public const int MsoShapeUpArrow = 35;
+
+    /// <summary>MsoAutoShapeType.msoShapeDownArrow = 36.</summary>
+    public const int MsoShapeDownArrow = 36;
+
+    /// <summary>MsoAutoShapeType.msoShapeRectangularCallout = 105.</summary>
+    public const int MsoShapeRectangularCallout = 105;
+
+    /// <summary>XlChartType.xlArea = 1.</summary>
+    public const int XlChartArea = 1;
+
+    /// <summary>XlChartType.xlLine = 4.</summary>
+    public const int XlChartLine = 4;
+
+    /// <summary>XlChartType.xlPie = 5.</summary>
+    public const int XlChartPie = 5;
+
+    /// <summary>XlChartType.xlColumnClustered = 51.</summary>
+    public const int XlChartColumnClustered = 51;
+
+    /// <summary>XlChartType.xlBarClustered = 57.</summary>
+    public const int XlChartBarClustered = 57;
+
+    /// <summary>XlChartType.xlXYScatter = -4169.</summary>
+    public const int XlChartScatter = -4169;
+
+    /// <summary>WdBuildingBlockTypes.wdTypeQuickParts = 1.</summary>
+    public const int WdTypeQuickParts = 1;
+
+    /// <summary>WdBuildingBlockTypes.wdTypeCoverPage = 2.</summary>
+    public const int WdTypeCoverPage = 2;
+
+    /// <summary>WdBuildingBlockTypes.wdTypeHeaders = 5.</summary>
+    public const int WdTypeHeaders = 5;
+
+    /// <summary>WdBuildingBlockTypes.wdTypeFooters = 6.</summary>
+    public const int WdTypeFooters = 6;
+
+    /// <summary>WdBuildingBlockTypes.wdTypeAutoText = 9.</summary>
+    public const int WdTypeAutoText = 9;
+
+    /// <summary>WdBuildingBlockTypes.wdTypeWatermarks = 10.</summary>
+    public const int WdTypeWatermarks = 10;
+
+    /// <summary>WdBuildingBlockTypes.wdTypeTextBox = 13.</summary>
+    public const int WdTypeTextBox = 13;
+
+    /// <summary>WdBuildingBlockTypes.wdTypeTables = 14.</summary>
+    public const int WdTypeTables = 14;
+
+    /// <summary>vbext_ComponentType.vbext_ct_StdModule = 1.</summary>
+    public const int VbextStdModule = 1;
+
+    /// <summary>vbext_ComponentType.vbext_ct_ClassModule = 2.</summary>
+    public const int VbextClassModule = 2;
+
+    /// <summary>vbext_ComponentType.vbext_ct_MSForm = 3.</summary>
+    public const int VbextMsForm = 3;
+
+    /// <summary>vbext_ComponentType.vbext_ct_Document = 100.</summary>
+    public const int VbextDocument = 100;
 
     #endregion
 

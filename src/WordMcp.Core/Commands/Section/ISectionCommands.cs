@@ -74,4 +74,31 @@ public interface ISectionCommands
         double? rightMargin = null,
         string? orientation = null,
         string? paperSize = null);
+
+    /// <summary>
+    /// Configures multi-column layout, line numbering and automatic hyphenation.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="sectionIndex">Optional 1-based section index; applies to all sections when omitted.</param>
+    /// <param name="columns">Optional number of text columns (1 or more).</param>
+    /// <param name="columnSpacing">Optional spacing between columns in points.</param>
+    /// <param name="columnLineBetween">Optional vertical line between columns.</param>
+    /// <param name="lineNumbering">Optional toggle for line numbers in the margin.</param>
+    /// <param name="lineNumberStart">Optional starting line number (default 1).</param>
+    /// <param name="lineNumberStep">Optional increment between displayed line numbers (default 1).</param>
+    /// <param name="lineNumberRestart">Optional restart rule: <c>continuous</c>, <c>section</c> or <c>page</c>.</param>
+    /// <param name="autoHyphenation">Optional document-wide automatic hyphenation toggle.</param>
+    /// <returns>The affected section info.</returns>
+    [ServiceAction("set-layout")]
+    SectionResult SetLayout(
+        IWordBatch batch,
+        int? sectionIndex = null,
+        int? columns = null,
+        double? columnSpacing = null,
+        bool? columnLineBetween = null,
+        bool? lineNumbering = null,
+        int? lineNumberStart = null,
+        int? lineNumberStep = null,
+        string? lineNumberRestart = null,
+        bool? autoHyphenation = null);
 }

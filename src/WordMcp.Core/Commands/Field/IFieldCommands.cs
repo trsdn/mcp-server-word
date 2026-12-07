@@ -90,4 +90,84 @@ public interface IFieldCommands
         string position = "footer",
         string alignment = "center",
         bool includeTotalPages = false);
+
+    /// <summary>
+    /// Inserts a cross-reference to a heading, bookmark, footnote, endnote or numbered item.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="referenceType">Target type: <c>heading</c>, <c>bookmark</c>, <c>footnote</c>, <c>endnote</c> or <c>numbered-item</c>.</param>
+    /// <param name="referenceItem">1-based item index (for heading/footnote/endnote/numbered-item) or bookmark name (for bookmark).</param>
+    /// <param name="referenceKind">What to display: <c>text</c>, <c>page-number</c>, <c>number</c>, <c>caption</c> or <c>above-below</c>.</param>
+    /// <param name="paragraphIndex">Optional 1-based paragraph to insert into; appends at the end when omitted.</param>
+    /// <param name="insertAsHyperlink">Whether the cross-reference is clickable. Defaults to <c>true</c>.</param>
+    /// <returns>The result of the operation.</returns>
+    [ServiceAction("insert-cross-reference")]
+    FieldResult InsertCrossReference(
+        IWordBatch batch,
+        string referenceType,
+        string referenceItem,
+        string referenceKind = "text",
+        int? paragraphIndex = null,
+        bool insertAsHyperlink = true);
+
+    /// <summary>
+    /// Inserts a table of figures (Abbildungsverzeichnis) based on captions.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="captionLabel">Caption label such as <c>Figure</c>, <c>Table</c>, <c>Abbildung</c> or <c>Tabelle</c>.</param>
+    /// <param name="paragraphIndex">Optional 1-based paragraph to insert before; defaults to the top of the document.</param>
+    /// <param name="includeLabelAndNumber">Whether to include the caption label and number.</param>
+    /// <param name="includePageNumbers">Whether to show page numbers.</param>
+    /// <param name="useHyperlinks">Whether entries link to their captions.</param>
+    /// <returns>The result of the operation.</returns>
+    [ServiceAction("insert-table-of-figures")]
+    FieldResult InsertTableOfFigures(
+        IWordBatch batch,
+        string captionLabel = "Figure",
+        int? paragraphIndex = null,
+        bool includeLabelAndNumber = true,
+        bool includePageNumbers = true,
+        bool useHyperlinks = true);
+
+    /// <summary>
+    /// Inserts a bibliography field (Literaturverzeichnis) at the given paragraph or end of the document.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="paragraphIndex">Optional 1-based paragraph to insert before; appends at the end when omitted.</param>
+    /// <param name="style">Optional bibliography style name, for example <c>APA</c> or <c>IEEE</c>.</param>
+    /// <returns>The result of the operation.</returns>
+    [ServiceAction("insert-bibliography")]
+    FieldResult InsertBibliography(IWordBatch batch, int? paragraphIndex = null, string? style = null);
+
+    /// <summary>
+    /// Marks a word or phrase for inclusion in the document index (XE field).
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="text">Text in the document to mark.</param>
+    /// <param name="entry">Index entry label.</param>
+    /// <param name="subEntry">Optional sub-entry label.</param>
+    /// <param name="markAll">Whether to mark every occurrence in the document.</param>
+    /// <returns>The result of the operation.</returns>
+    [ServiceAction("mark-index-entry")]
+    FieldResult MarkIndexEntry(
+        IWordBatch batch,
+        string text,
+        string entry,
+        string? subEntry = null,
+        bool markAll = false);
+
+    /// <summary>
+    /// Inserts a compiled index (Stichwortverzeichnis) from marked index entries.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="paragraphIndex">Optional 1-based paragraph to insert before; appends at the end when omitted.</param>
+    /// <param name="columns">Number of index columns. Defaults to 2.</param>
+    /// <param name="headingSeparator">Group separator: <c>none</c>, <c>blank-line</c> or <c>letter</c>.</param>
+    /// <returns>The result of the operation.</returns>
+    [ServiceAction("insert-index")]
+    FieldResult InsertIndex(
+        IWordBatch batch,
+        int? paragraphIndex = null,
+        int columns = 2,
+        string headingSeparator = "letter");
 }

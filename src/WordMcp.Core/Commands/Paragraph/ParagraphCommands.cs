@@ -168,6 +168,164 @@ public sealed class ParagraphCommands : IParagraphCommands
         return Update(batch, index, paragraph => ApplyAlignment(paragraph, wdAlignment), $"Alignment set to {alignment}.");
     }
 
+    /// <inheritdoc />
+    public ParagraphResult Format(
+        IWordBatch batch,
+        int index,
+        double? spaceBefore = null,
+        double? spaceAfter = null,
+        double? lineSpacing = null,
+        string? lineSpacingRule = null,
+        double? leftIndent = null,
+        double? rightIndent = null,
+        double? firstLineIndent = null,
+        bool? keepWithNext = null,
+        bool? keepTogether = null,
+        bool? pageBreakBefore = null)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentOutOfRangeException.ThrowIfLessThan(index, 1);
+
+        if (spaceBefore is double sb && sb < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(spaceBefore), sb, "spaceBefore cannot be negative.");
+        }
+
+        if (spaceAfter is double sa && sa < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(spaceAfter), sa, "spaceAfter cannot be negative.");
+        }
+
+        if (lineSpacing is double ls && ls <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(lineSpacing), ls, "lineSpacing must be greater than 0.");
+        }
+
+        if (spaceBefore is null && spaceAfter is null && lineSpacing is null && lineSpacingRule is null
+            && leftIndent is null && rightIndent is null && firstLineIndent is null
+            && keepWithNext is null && keepTogether is null && pageBreakBefore is null)
+        {
+            throw new ArgumentException("Specify at least one paragraph formatting property.", nameof(index));
+        }
+
+        int? wdRule = lineSpacingRule is null ? null : WordConversions.ToWdLineSpacingRule(lineSpacingRule);
+
+        return Update(batch, index, paragraph =>
+        {
+            dynamic fmt = paragraph.Format;
+            if (spaceBefore is double before)
+                fmt.SpaceBefore = (float)before;
+            if (spaceAfter is double after)
+                fmt.SpaceAfter = (float)after;
+            if (wdRule is int rule)
+                fmt.LineSpacingRule = rule;
+            if (lineSpacing is double spacing)
+            {
+                if (wdRule is null)
+                    fmt.LineSpacingRule = ComInteropConstants.WdLineSpaceExactly;
+                fmt.LineSpacing = wdRule == ComInteropConstants.WdLineSpaceMultiple
+                    ? (float)(spacing * 12.0)
+                    : (float)spacing;
+            }
+
+            if (leftIndent is double left)
+                fmt.LeftIndent = (float)left;
+            if (rightIndent is double right)
+                fmt.RightIndent = (float)right;
+            if (firstLineIndent is double first)
+                fmt.FirstLineIndent = (float)first;
+            if (keepWithNext is bool kwn)
+                fmt.KeepWithNext = kwn ? ComInteropConstants.MsoTrue : ComInteropConstants.MsoFalse;
+            if (keepTogether is bool kt)
+                fmt.KeepTogether = kt ? ComInteropConstants.MsoTrue : ComInteropConstants.MsoFalse;
+            if (pageBreakBefore is bool pbb)
+                fmt.PageBreakBefore = pbb ? ComInteropConstants.MsoTrue : ComInteropConstants.MsoFalse;
+        }, $"Formatting applied to paragraph {index}.");
+    }
+
+    /// <inheritdoc />
+    public ParagraphResult SetTabs(
+        IWordBatch batch,
+        int index,
+        IReadOnlyList<double> positions,
+        string alignment = "left",
+        string leader = "none",
+        bool clearExisting = false)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        ArgumentOutOfRangeException.ThrowIfLessThan(index, 1);
+        ArgumentNullException.ThrowIfNull(positions);
+
+        if (positions.Count == 0 && !clearExisting)
+        {
+            throw new ArgumentException("Provide at least one tab position or set clearExisting=true.", nameof(positions));
+        }
+
+        foreach (var pos in positions)
+        {
+            if (pos < 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(positions), pos, "Tab positions cannot be negative.");
+            }
+        }
+
+        int wdTabAlign = WordConversions.ToWdTabAlignment(alignment);
+        int wdTabLeader = WordConversions.ToWdTabLeader(leader);
+
+        return Update(batch, index, paragraph =>
+        {
+            dynamic tabs = paragraph.TabStops;
+            if (clearExisting)
+            {
+                tabs.ClearAll();
+            }
+
+            foreach (var pos in positions)
+            {
+                tabs.Add((float)pos, wdTabAlign, wdTabLeader);
+            }
+        }, $"Set {positions.Count} tab stop(s) on paragraph {index}.");
+    }
+
+    /// <inheritdoc />
+    public OperationResult InsertBreak(IWordBatch batch, int? index = null, string breakType = "page")
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+        if (index is int p)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(p, 1);
+        }
+
+        int wdBreak = WordConversions.ToWdBreakType(breakType);
+
+        batch.Execute((ctx, ct) =>
+        {
+            dynamic doc = ctx.Document;
+            dynamic range;
+            if (index is int targetIndex)
+            {
+                int total = (int)doc.Paragraphs.Count;
+                if (targetIndex > total)
+                {
+                    throw new ArgumentOutOfRangeException(
+                        nameof(index), $"Paragraph {targetIndex} does not exist. The document has {total} paragraph(s).");
+                }
+
+                range = doc.Paragraphs[targetIndex].Range;
+                range.Collapse(ComInteropConstants.WdCollapseEnd);
+            }
+            else
+            {
+                range = doc.Content;
+                range.Collapse(ComInteropConstants.WdCollapseEnd);
+            }
+
+            range.InsertBreak(wdBreak);
+        });
+
+        return OperationResult.Ok($"Inserted {breakType} break.");
+    }
+
     private static ParagraphResult Update(IWordBatch batch, int index, Action<dynamic> mutate, string message)
         => batch.Execute((ctx, ct) =>
         {

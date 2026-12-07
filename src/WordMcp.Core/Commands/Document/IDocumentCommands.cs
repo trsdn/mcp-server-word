@@ -76,4 +76,48 @@ public interface IDocumentCommands
     /// </remarks>
     [ServiceAction("save-as")]
     ExportResult SaveAs(IWordBatch batch, string outputPath);
+
+    /// <summary>
+    /// Reads the current window view type, zoom percentage and formatting marks state.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <returns>The current view settings.</returns>
+    [ServiceAction("get-view")]
+    DocumentViewResult GetView(IWordBatch batch);
+
+    /// <summary>
+    /// Changes the document view layout, zoom percentage or formatting marks visibility.
+    /// </summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="viewType">Optional view layout: <c>print</c>, <c>web</c>, <c>outline</c>, <c>draft</c> or <c>read</c>.</param>
+    /// <param name="zoomPercent">Optional zoom percentage between 10 and 500.</param>
+    /// <param name="showFormattingMarks">Optional toggle for showing hidden formatting marks.</param>
+    /// <returns>The view settings after the update.</returns>
+    [ServiceAction("set-view")]
+    DocumentViewResult SetView(
+        IWordBatch batch,
+        string? viewType = null,
+        int? zoomPercent = null,
+        bool? showFormattingMarks = null);
+
+    /// <summary>Lists all user-defined custom document properties.</summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <returns>The custom properties.</returns>
+    [ServiceAction("list-custom-properties")]
+    CustomPropertiesResult ListCustomProperties(IWordBatch batch);
+
+    /// <summary>Creates or updates a user-defined custom document property.</summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="name">Custom property name.</param>
+    /// <param name="value">Property string value.</param>
+    /// <returns>The result of the operation.</returns>
+    [ServiceAction("set-custom-property")]
+    OperationResult SetCustomProperty(IWordBatch batch, string name, string value);
+
+    /// <summary>Deletes a user-defined custom document property.</summary>
+    /// <param name="batch">The Word batch to operate on.</param>
+    /// <param name="name">Custom property name to delete.</param>
+    /// <returns>The result of the operation.</returns>
+    [ServiceAction("delete-custom-property")]
+    OperationResult DeleteCustomProperty(IWordBatch batch, string name);
 }

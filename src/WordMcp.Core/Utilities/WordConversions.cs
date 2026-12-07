@@ -61,8 +61,12 @@ public static class WordConversions
             ".rtf" => ComInteropConstants.WdFormatRtf,
             ".txt" => ComInteropConstants.WdFormatText,
             ".html" or ".htm" => ComInteropConstants.WdFormatFilteredHtml,
+            ".xps" => ComInteropConstants.WdFormatXps,
+            ".xml" => ComInteropConstants.WdFormatFlatXml,
+            ".odt" => ComInteropConstants.WdFormatOpenDocumentText,
             var ext => throw new ArgumentException(
-                $"Unsupported target format '{ext}'. Use .docx, .docm, .doc, .pdf, .rtf, .txt or .html.", nameof(path))
+                $"Unsupported target format '{ext}'. Use .docx, .docm, .doc, .pdf, .rtf, .txt, .html, .xps, .xml or .odt.",
+                nameof(path))
         };
     }
 
@@ -397,6 +401,418 @@ public static class WordConversions
                 + "picture, combo-box, dropdown-list, building-block-gallery, date, group, checkbox, "
                 + "repeating-section.",
                 nameof(contentControlType))
+        };
+    }
+
+    /// <summary>Converts a break type name to <c>WdBreakType</c>.</summary>
+    /// <param name="breakType">One of <c>page</c>, <c>column</c> or <c>line</c>.</param>
+    /// <returns>The Word break constant.</returns>
+    public static int ToWdBreakType(string breakType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(breakType);
+
+        return NormalizeName(breakType) switch
+        {
+            "page" => ComInteropConstants.WdPageBreak,
+            "column" => ComInteropConstants.WdColumnBreak,
+            "line" => ComInteropConstants.WdLineBreak,
+            _ => throw new ArgumentException(
+                $"Unknown break type '{breakType}'. Use one of: page, column, line.", nameof(breakType))
+        };
+    }
+
+    /// <summary>Converts a line spacing rule name to <c>WdLineSpacing</c>.</summary>
+    /// <param name="rule">One of <c>single</c>, <c>1.5</c>, <c>double</c>, <c>at-least</c>, <c>exactly</c> or <c>multiple</c>.</param>
+    /// <returns>The Word line spacing rule constant.</returns>
+    public static int ToWdLineSpacingRule(string rule)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(rule);
+
+        return NormalizeName(rule) switch
+        {
+            "single" => ComInteropConstants.WdLineSpaceSingle,
+            "1.5" or "1pt5" or "one-and-half" => ComInteropConstants.WdLineSpace1pt5,
+            "double" => ComInteropConstants.WdLineSpaceDouble,
+            "at-least" or "atleast" => ComInteropConstants.WdLineSpaceAtLeast,
+            "exactly" or "exact" => ComInteropConstants.WdLineSpaceExactly,
+            "multiple" => ComInteropConstants.WdLineSpaceMultiple,
+            _ => throw new ArgumentException(
+                $"Unknown line spacing rule '{rule}'. Use one of: single, 1.5, double, at-least, exactly, multiple.",
+                nameof(rule))
+        };
+    }
+
+    /// <summary>Converts a tab alignment name to <c>WdTabAlignment</c>.</summary>
+    /// <param name="alignment">One of <c>left</c>, <c>center</c>, <c>right</c>, <c>decimal</c> or <c>bar</c>.</param>
+    /// <returns>The Word tab alignment constant.</returns>
+    public static int ToWdTabAlignment(string alignment)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(alignment);
+
+        return NormalizeName(alignment) switch
+        {
+            "left" => ComInteropConstants.WdAlignTabLeft,
+            "center" or "centre" => ComInteropConstants.WdAlignTabCenter,
+            "right" => ComInteropConstants.WdAlignTabRight,
+            "decimal" => ComInteropConstants.WdAlignTabDecimal,
+            "bar" => ComInteropConstants.WdAlignTabBar,
+            _ => throw new ArgumentException(
+                $"Unknown tab alignment '{alignment}'. Use one of: left, center, right, decimal, bar.",
+                nameof(alignment))
+        };
+    }
+
+    /// <summary>Converts a tab leader name to <c>WdTabLeader</c>.</summary>
+    /// <param name="leader">One of <c>none</c>, <c>dots</c>, <c>dashes</c> or <c>lines</c>.</param>
+    /// <returns>The Word tab leader constant.</returns>
+    public static int ToWdTabLeader(string leader)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(leader);
+
+        return NormalizeName(leader) switch
+        {
+            "none" or "spaces" => ComInteropConstants.WdTabLeaderSpaces,
+            "dots" or "dot" => ComInteropConstants.WdTabLeaderDots,
+            "dashes" or "dash" => ComInteropConstants.WdTabLeaderDashes,
+            "lines" or "line" or "underscore" => ComInteropConstants.WdTabLeaderLines,
+            _ => throw new ArgumentException(
+                $"Unknown tab leader '{leader}'. Use one of: none, dots, dashes, lines.",
+                nameof(leader))
+        };
+    }
+
+    /// <summary>Converts a border style name to <c>WdLineStyle</c>.</summary>
+    /// <param name="style">One of <c>none</c>, <c>single</c>, <c>dot</c>, <c>dash</c> or <c>double</c>.</param>
+    /// <returns>The Word line style constant.</returns>
+    public static int ToWdBorderStyle(string style)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(style);
+
+        return NormalizeName(style) switch
+        {
+            "none" => ComInteropConstants.WdLineStyleNone,
+            "single" or "solid" => ComInteropConstants.WdLineStyleSingle,
+            "dot" or "dotted" => ComInteropConstants.WdLineStyleDot,
+            "dash" or "dashed" => ComInteropConstants.WdLineStyleDashSmallGap,
+            "double" => ComInteropConstants.WdLineStyleDouble,
+            _ => throw new ArgumentException(
+                $"Unknown border style '{style}'. Use one of: none, single, dot, dash, double.",
+                nameof(style))
+        };
+    }
+
+    /// <summary>Converts a vertical cell alignment name to <c>WdCellVerticalAlignment</c>.</summary>
+    /// <param name="alignment">One of <c>top</c>, <c>center</c> or <c>bottom</c>.</param>
+    /// <returns>The Word vertical alignment constant.</returns>
+    public static int ToWdCellVerticalAlignment(string alignment)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(alignment);
+
+        return NormalizeName(alignment) switch
+        {
+            "top" => ComInteropConstants.WdCellAlignVerticalTop,
+            "center" or "centre" or "middle" => ComInteropConstants.WdCellAlignVerticalCenter,
+            "bottom" => ComInteropConstants.WdCellAlignVerticalBottom,
+            _ => throw new ArgumentException(
+                $"Unknown vertical alignment '{alignment}'. Use one of: top, center, bottom.",
+                nameof(alignment))
+        };
+    }
+
+    /// <summary>Converts a sort type name to <c>WdSortFieldType</c>.</summary>
+    /// <param name="sortType">One of <c>text</c>, <c>number</c> or <c>date</c>.</param>
+    /// <returns>The Word sort field type constant.</returns>
+    public static int ToWdSortFieldType(string sortType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sortType);
+
+        return NormalizeName(sortType) switch
+        {
+            "text" or "alphanumeric" => ComInteropConstants.WdSortFieldAlphanumeric,
+            "number" or "numeric" => ComInteropConstants.WdSortFieldNumeric,
+            "date" => ComInteropConstants.WdSortFieldDate,
+            _ => throw new ArgumentException(
+                $"Unknown sort type '{sortType}'. Use one of: text, number, date.",
+                nameof(sortType))
+        };
+    }
+
+    /// <summary>Converts a line numbering restart rule to <c>WdNumberingRule</c>.</summary>
+    /// <param name="restart">One of <c>continuous</c>, <c>section</c> or <c>page</c>.</param>
+    /// <returns>The Word numbering rule constant.</returns>
+    public static int ToWdNumberingRule(string restart)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(restart);
+
+        return NormalizeName(restart) switch
+        {
+            "continuous" => ComInteropConstants.WdRestartContinuous,
+            "section" => ComInteropConstants.WdRestartSection,
+            "page" => ComInteropConstants.WdRestartPage,
+            _ => throw new ArgumentException(
+                $"Unknown line numbering restart mode '{restart}'. Use one of: continuous, section, page.",
+                nameof(restart))
+        };
+    }
+
+    /// <summary>Converts a view type name to <c>WdViewType</c>.</summary>
+    /// <param name="viewType">One of <c>print</c>, <c>web</c>, <c>outline</c>, <c>draft</c> or <c>read</c>.</param>
+    /// <returns>The Word view type constant.</returns>
+    public static int ToWdViewType(string viewType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(viewType);
+
+        return NormalizeName(viewType) switch
+        {
+            "print" or "print-layout" => ComInteropConstants.WdPrintView,
+            "web" or "web-layout" => ComInteropConstants.WdWebView,
+            "outline" => ComInteropConstants.WdOutlineView,
+            "draft" or "normal" => ComInteropConstants.WdNormalView,
+            "read" or "reading" => ComInteropConstants.WdReadView,
+            _ => throw new ArgumentException(
+                $"Unknown view type '{viewType}'. Use one of: print, web, outline, draft, read.",
+                nameof(viewType))
+        };
+    }
+
+    /// <summary>Converts a <c>WdViewType</c> constant to its friendly name.</summary>
+    /// <param name="wdViewType">The Word view type constant.</param>
+    /// <returns>The friendly view type name.</returns>
+    public static string FromWdViewType(int wdViewType) => wdViewType switch
+    {
+        ComInteropConstants.WdPrintView => "print",
+        ComInteropConstants.WdWebView => "web",
+        ComInteropConstants.WdOutlineView => "outline",
+        ComInteropConstants.WdNormalView => "draft",
+        ComInteropConstants.WdReadView => "read",
+        _ => "other"
+    };
+
+    /// <summary>Converts a protection type name to <c>WdProtectionType</c>.</summary>
+    /// <param name="protectionType">One of <c>read-only</c>, <c>comments</c>, <c>forms</c> or <c>revisions</c>.</param>
+    /// <returns>The Word protection constant.</returns>
+    public static int ToWdProtectionType(string protectionType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(protectionType);
+
+        return NormalizeName(protectionType) switch
+        {
+            "read-only" or "readonly" or "reading" => ComInteropConstants.WdAllowOnlyReading,
+            "comments" => ComInteropConstants.WdAllowOnlyComments,
+            "forms" or "form-fields" => ComInteropConstants.WdAllowOnlyFormFields,
+            "revisions" or "tracked-changes" => ComInteropConstants.WdAllowOnlyRevisions,
+            _ => throw new ArgumentException(
+                $"Unknown protection type '{protectionType}'. Use one of: read-only, comments, forms, revisions.",
+                nameof(protectionType))
+        };
+    }
+
+    /// <summary>Converts a <c>WdProtectionType</c> constant to its friendly name.</summary>
+    /// <param name="wdProtectionType">The Word protection constant.</param>
+    /// <returns>The friendly protection name.</returns>
+    public static string FromWdProtectionType(int wdProtectionType) => wdProtectionType switch
+    {
+        ComInteropConstants.WdNoProtection => "none",
+        ComInteropConstants.WdAllowOnlyReading => "read-only",
+        ComInteropConstants.WdAllowOnlyComments => "comments",
+        ComInteropConstants.WdAllowOnlyFormFields => "forms",
+        ComInteropConstants.WdAllowOnlyRevisions => "revisions",
+        _ => "other"
+    };
+
+    /// <summary>Converts a document inspection removal type name to <c>WdRemoveDocInfoType</c>.</summary>
+    /// <param name="infoType">One of <c>comments</c>, <c>revisions</c>, <c>personal-info</c>, <c>properties</c>, <c>ink</c> or <c>all</c>.</param>
+    /// <returns>The Word remove-document-info constant.</returns>
+    public static int ToWdRemoveDocInfoType(string infoType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(infoType);
+
+        return NormalizeName(infoType) switch
+        {
+            "comments" => ComInteropConstants.WdRdiComments,
+            "revisions" => ComInteropConstants.WdRdiRevisions,
+            "personal-info" or "personalinfo" => ComInteropConstants.WdRdiPersonalInfo,
+            "properties" or "document-properties" => ComInteropConstants.WdRdiDocumentProperties,
+            "ink" or "ink-annotations" => ComInteropConstants.WdRdiInkAnnotations,
+            "all" => ComInteropConstants.WdRdiAll,
+            _ => throw new ArgumentException(
+                $"Unknown inspection removal type '{infoType}'. Use one of: comments, revisions, personal-info, properties, ink, all.",
+                nameof(infoType))
+        };
+    }
+
+    /// <summary>Converts a BCP-47 language tag or name to a Word <c>WdLanguageID</c>.</summary>
+    /// <param name="language">Language tag such as <c>de-DE</c>, <c>en-US</c>, <c>en-GB</c>, <c>fr-FR</c> or numeric LCID.</param>
+    /// <returns>The Word language identifier.</returns>
+    public static int ToWdLanguageId(string language)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(language);
+
+        if (int.TryParse(language.Trim(), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out int numeric) && numeric > 0)
+        {
+            return numeric;
+        }
+
+        return NormalizeName(language) switch
+        {
+            "de" or "de-de" or "german" => 1031,
+            "de-at" => 3079,
+            "de-ch" => 2055,
+            "en" or "en-us" or "english" => 1033,
+            "en-gb" or "en-uk" => 2057,
+            "fr" or "fr-fr" or "french" => 1036,
+            "es" or "es-es" or "spanish" => 3082,
+            "it" or "it-it" or "italian" => 1040,
+            "nl" or "nl-nl" or "dutch" => 1043,
+            "pt" or "pt-pt" or "portuguese" => 2070,
+            "pt-br" => 1046,
+            "ja" or "ja-jp" or "japanese" => 1041,
+            "zh-cn" or "chinese" => 2052,
+            _ => System.Globalization.CultureInfo.GetCultureInfo(language.Trim()).LCID
+        };
+    }
+
+    /// <summary>Converts a cross-reference type name to <c>WdReferenceType</c>.</summary>
+    /// <param name="referenceType">One of <c>heading</c>, <c>bookmark</c>, <c>footnote</c>, <c>endnote</c> or <c>numbered-item</c>.</param>
+    /// <returns>The Word reference type constant.</returns>
+    public static int ToWdReferenceType(string referenceType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(referenceType);
+
+        return NormalizeName(referenceType) switch
+        {
+            "numbered-item" or "numbered" => ComInteropConstants.WdRefTypeNumberedItem,
+            "heading" => ComInteropConstants.WdRefTypeHeading,
+            "bookmark" => ComInteropConstants.WdRefTypeBookmark,
+            "footnote" => ComInteropConstants.WdRefTypeFootnote,
+            "endnote" => ComInteropConstants.WdRefTypeEndnote,
+            _ => throw new ArgumentException(
+                $"Unknown reference type '{referenceType}'. Use one of: heading, bookmark, footnote, endnote, numbered-item.",
+                nameof(referenceType))
+        };
+    }
+
+    /// <summary>Converts a cross-reference kind name to <c>WdReferenceKind</c>.</summary>
+    /// <param name="referenceKind">One of <c>text</c>, <c>page-number</c>, <c>number</c>, <c>caption</c> or <c>above-below</c>.</param>
+    /// <returns>The Word reference kind constant.</returns>
+    public static int ToWdReferenceKind(string referenceKind)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(referenceKind);
+
+        return NormalizeName(referenceKind) switch
+        {
+            "text" or "content" => ComInteropConstants.WdRefKindContentText,
+            "page-number" or "page" => ComInteropConstants.WdRefKindPageNumber,
+            "number" or "full-number" => ComInteropConstants.WdRefKindNumberFullContext,
+            "caption" => ComInteropConstants.WdRefKindEntireCaption,
+            "above-below" or "position" => ComInteropConstants.WdRefKindPosition,
+            _ => throw new ArgumentException(
+                $"Unknown reference kind '{referenceKind}'. Use one of: text, page-number, number, caption, above-below.",
+                nameof(referenceKind))
+        };
+    }
+
+    /// <summary>Converts an index heading separator name to <c>WdHeadingSeparator</c>.</summary>
+    /// <param name="separator">One of <c>none</c>, <c>blank-line</c> or <c>letter</c>.</param>
+    /// <returns>The Word heading separator constant.</returns>
+    public static int ToWdHeadingSeparator(string separator)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(separator);
+
+        return NormalizeName(separator) switch
+        {
+            "none" => ComInteropConstants.WdHeadingSeparatorNone,
+            "blank-line" or "blankline" => ComInteropConstants.WdHeadingSeparatorBlankLine,
+            "letter" => ComInteropConstants.WdHeadingSeparatorLetter,
+            _ => throw new ArgumentException(
+                $"Unknown heading separator '{separator}'. Use one of: none, blank-line, letter.",
+                nameof(separator))
+        };
+    }
+
+    /// <summary>Converts a shape type name to <c>MsoAutoShapeType</c>.</summary>
+    /// <param name="shapeType">One of <c>rectangle</c>, <c>rounded-rectangle</c>, <c>oval</c>, <c>diamond</c>, <c>arrow-right</c>, <c>arrow-left</c>, <c>arrow-up</c>, <c>arrow-down</c> or <c>callout</c>.</param>
+    /// <returns>The Office AutoShape constant.</returns>
+    public static int ToMsoAutoShapeType(string shapeType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(shapeType);
+
+        return NormalizeName(shapeType) switch
+        {
+            "rectangle" or "rect" => ComInteropConstants.MsoShapeRectangle,
+            "rounded-rectangle" or "rounded" => ComInteropConstants.MsoShapeRoundedRectangle,
+            "oval" or "circle" or "ellipse" => ComInteropConstants.MsoShapeOval,
+            "diamond" => ComInteropConstants.MsoShapeDiamond,
+            "arrow-right" or "right-arrow" => ComInteropConstants.MsoShapeRightArrow,
+            "arrow-left" or "left-arrow" => ComInteropConstants.MsoShapeLeftArrow,
+            "arrow-up" or "up-arrow" => ComInteropConstants.MsoShapeUpArrow,
+            "arrow-down" or "down-arrow" => ComInteropConstants.MsoShapeDownArrow,
+            "callout" => ComInteropConstants.MsoShapeRectangularCallout,
+            _ => throw new ArgumentException(
+                $"Unknown shape type '{shapeType}'. Use one of: rectangle, rounded-rectangle, oval, diamond, arrow-right, arrow-left, arrow-up, arrow-down, callout.",
+                nameof(shapeType))
+        };
+    }
+
+    /// <summary>Converts a chart type name to <c>XlChartType</c>.</summary>
+    /// <param name="chartType">One of <c>column</c>, <c>bar</c>, <c>line</c>, <c>pie</c>, <c>area</c> or <c>scatter</c>.</param>
+    /// <returns>The Office chart type constant.</returns>
+    public static int ToXlChartType(string chartType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(chartType);
+
+        return NormalizeName(chartType) switch
+        {
+            "column" => ComInteropConstants.XlChartColumnClustered,
+            "bar" => ComInteropConstants.XlChartBarClustered,
+            "line" => ComInteropConstants.XlChartLine,
+            "pie" => ComInteropConstants.XlChartPie,
+            "area" => ComInteropConstants.XlChartArea,
+            "scatter" => ComInteropConstants.XlChartScatter,
+            _ => throw new ArgumentException(
+                $"Unknown chart type '{chartType}'. Use one of: column, bar, line, pie, area, scatter.",
+                nameof(chartType))
+        };
+    }
+
+    /// <summary>Converts a building block gallery name to <c>WdBuildingBlockTypes</c>.</summary>
+    /// <param name="gallery">One of <c>quick-parts</c>, <c>cover-page</c>, <c>headers</c>, <c>footers</c>, <c>auto-text</c>, <c>watermarks</c>, <c>text-box</c> or <c>tables</c>.</param>
+    /// <returns>The Word building block gallery constant.</returns>
+    public static int ToWdBuildingBlockType(string gallery)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(gallery);
+
+        return NormalizeName(gallery) switch
+        {
+            "quick-parts" or "quickparts" => ComInteropConstants.WdTypeQuickParts,
+            "cover-page" or "coverpage" or "cover-pages" => ComInteropConstants.WdTypeCoverPage,
+            "headers" or "header" => ComInteropConstants.WdTypeHeaders,
+            "footers" or "footer" => ComInteropConstants.WdTypeFooters,
+            "auto-text" or "autotext" => ComInteropConstants.WdTypeAutoText,
+            "watermarks" or "watermark" => ComInteropConstants.WdTypeWatermarks,
+            "text-box" or "textbox" or "text-boxes" => ComInteropConstants.WdTypeTextBox,
+            "tables" or "table" => ComInteropConstants.WdTypeTables,
+            _ => throw new ArgumentException(
+                $"Unknown building block gallery '{gallery}'. Use one of: quick-parts, cover-page, headers, footers, auto-text, watermarks, text-box, tables.",
+                nameof(gallery))
+        };
+    }
+
+    /// <summary>Converts a VBA module type name to <c>vbext_ComponentType</c>.</summary>
+    /// <param name="moduleType">Either <c>standard</c> or <c>class</c>.</param>
+    /// <returns>The VBA component type constant.</returns>
+    public static int ToVbaModuleType(string moduleType)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(moduleType);
+
+        return NormalizeName(moduleType) switch
+        {
+            "standard" or "module" => ComInteropConstants.VbextStdModule,
+            "class" or "class-module" => ComInteropConstants.VbextClassModule,
+            _ => throw new ArgumentException(
+                $"Unknown VBA module type '{moduleType}'. Use standard or class.",
+                nameof(moduleType))
         };
     }
 

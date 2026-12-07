@@ -83,12 +83,116 @@ public sealed class TextCommands : ITextCommands
         string searchText,
         bool matchCase = false,
         bool matchWholeWord = false,
-        int maxResults = 100)
+        int maxResults = 100,
+        bool matchWildcards = false,
+        string? findStyle = null,
+        bool? findBold = null,
+        bool? findItalic = null,
+        string? findFontName = null,
+        string? findColor = null)
     {
         ArgumentNullException.ThrowIfNull(batch);
-        ArgumentException.ThrowIfNullOrEmpty(searchText);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxResults);
 
+        bool hasFindFormat = findStyle is not null || findBold.HasValue || findItalic.HasValue
+            || !string.IsNullOrWhiteSpace(findFontName) || findColor is not null;
+
+        if (!hasFindFormat)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(searchText);
+        }
+        else
+        {
+            ArgumentNullException.ThrowIfNull(searchText);
+        }
+
+        int? wdFindColor = findColor is null ? null : WordConversions.ToWdColor(findColor);
+
+        if (!matchWildcards && !hasFindFormat)
+        {
+            return FindPlainText(batch, searchText, matchCase, matchWholeWord, maxResults);
+        }
+
+        return batch.Execute((ctx, ct) =>
+        {
+            dynamic doc = ctx.Document;
+            string fullText = WordConversions.CleanRangeText((string?)doc.Content.Text);
+            int contentStart = (int)doc.Content.Start;
+
+            dynamic range = doc.Content.Duplicate;
+            dynamic find = range.Find;
+            find.ClearFormatting();
+            ApplyFindFormat(find, findStyle, findBold, findItalic, findFontName, wdFindColor);
+
+            var matches = new List<TextMatch>();
+            int total = 0;
+
+            while (true)
+            {
+                ct.ThrowIfCancellationRequested();
+                bool found = (bool)find.Execute(
+                    searchText,
+                    matchCase,
+                    matchWholeWord,
+                    matchWildcards,
+                    false,
+                    false,
+                    true,
+                    ComInteropConstants.WdFindStop,
+                    hasFindFormat);
+
+                if (!found)
+                {
+                    break;
+                }
+
+                total++;
+                int matchStart = (int)range.Start;
+                int matchEnd = (int)range.End;
+
+                if (matches.Count < maxResults)
+                {
+                    int relStart = Math.Clamp(matchStart - contentStart, 0, fullText.Length);
+                    int relEnd = Math.Clamp(matchEnd - contentStart, relStart, fullText.Length);
+                    int ctxStart = Math.Max(0, relStart - ContextRadius);
+                    int ctxEnd = Math.Min(fullText.Length, relEnd + ContextRadius);
+
+                    matches.Add(new TextMatch
+                    {
+                        Start = matchStart,
+                        End = matchEnd,
+                        Context = fullText[ctxStart..ctxEnd].Replace('\r', ' ')
+                    });
+                }
+
+                if (matchEnd <= matchStart)
+                {
+                    break;
+                }
+
+                range.Start = matchEnd;
+                range.End = (int)doc.Content.End;
+            }
+
+            return new FindResult
+            {
+                SearchText = searchText,
+                MatchCount = total,
+                Matches = matches,
+                Message = total > matches.Count
+                    ? $"{total} matches found, first {matches.Count} returned."
+                    : $"{total} matches found."
+            };
+        });
+    }
+
+    private static FindResult FindPlainText(
+        IWordBatch batch,
+        string searchText,
+        bool matchCase,
+        bool matchWholeWord,
+        int maxResults)
+    {
         return batch.Execute((ctx, ct) =>
         {
             dynamic doc = ctx.Document;
@@ -145,13 +249,51 @@ public sealed class TextCommands : ITextCommands
         string replaceText,
         bool matchCase = false,
         bool matchWholeWord = false,
-        bool replaceAll = true)
+        bool replaceAll = true,
+        bool matchWildcards = false,
+        string? findStyle = null,
+        bool? findBold = null,
+        bool? findItalic = null,
+        string? findFontName = null,
+        string? findColor = null,
+        string? replaceStyle = null,
+        bool? replaceBold = null,
+        bool? replaceItalic = null,
+        string? replaceFontName = null,
+        string? replaceColor = null)
     {
         ArgumentNullException.ThrowIfNull(batch);
-        ArgumentException.ThrowIfNullOrEmpty(searchText);
         ArgumentNullException.ThrowIfNull(replaceText);
 
-        var before = Find(batch, searchText, matchCase, matchWholeWord, int.MaxValue);
+        bool hasFindFormat = findStyle is not null || findBold.HasValue || findItalic.HasValue
+            || !string.IsNullOrWhiteSpace(findFontName) || findColor is not null;
+        bool hasReplaceFormat = replaceStyle is not null || replaceBold.HasValue || replaceItalic.HasValue
+            || !string.IsNullOrWhiteSpace(replaceFontName) || replaceColor is not null;
+
+        if (!hasFindFormat)
+        {
+            ArgumentException.ThrowIfNullOrEmpty(searchText);
+        }
+        else
+        {
+            ArgumentNullException.ThrowIfNull(searchText);
+        }
+
+        int? wdFindColor = findColor is null ? null : WordConversions.ToWdColor(findColor);
+        int? wdReplaceColor = replaceColor is null ? null : WordConversions.ToWdColor(replaceColor);
+
+        var before = Find(
+            batch,
+            searchText,
+            matchCase,
+            matchWholeWord,
+            int.MaxValue,
+            matchWildcards,
+            findStyle,
+            findBold,
+            findItalic,
+            findFontName,
+            findColor);
         int expected = replaceAll ? before.MatchCount : Math.Min(1, before.MatchCount);
 
         batch.Execute((ctx, ct) =>
@@ -160,18 +302,28 @@ public sealed class TextCommands : ITextCommands
             find.ClearFormatting();
             find.Replacement.ClearFormatting();
 
+            if (hasFindFormat)
+            {
+                ApplyFindFormat(find, findStyle, findBold, findItalic, findFontName, wdFindColor);
+            }
+
+            if (hasReplaceFormat)
+            {
+                ApplyFindFormat(find.Replacement, replaceStyle, replaceBold, replaceItalic, replaceFontName, wdReplaceColor);
+            }
+
             // Positional arguments: FindText, MatchCase, MatchWholeWord, MatchWildcards,
             // MatchSoundsLike, MatchAllWordForms, Forward, Wrap, Format, ReplaceWith, Replace.
             find.Execute(
                 searchText,
                 matchCase,
                 matchWholeWord,
-                false,
+                matchWildcards,
                 false,
                 false,
                 true,
                 ComInteropConstants.WdFindStop,
-                false,
+                hasFindFormat || hasReplaceFormat,
                 replaceText,
                 replaceAll ? ComInteropConstants.WdReplaceAll : ComInteropConstants.WdReplaceOne);
         });
@@ -183,6 +335,29 @@ public sealed class TextCommands : ITextCommands
             ReplacementCount = expected,
             Message = $"{expected} occurrence(s) replaced."
         };
+    }
+
+    private static void ApplyFindFormat(
+        dynamic target,
+        string? style,
+        bool? bold,
+        bool? italic,
+        string? fontName,
+        int? wdColor)
+    {
+        if (!string.IsNullOrWhiteSpace(style))
+        {
+            target.Style = WordStyles.Resolve(style);
+        }
+
+        if (bold.HasValue)
+            target.Font.Bold = bold.Value ? 1 : 0;
+        if (italic.HasValue)
+            target.Font.Italic = italic.Value ? 1 : 0;
+        if (!string.IsNullOrWhiteSpace(fontName))
+            target.Font.Name = fontName;
+        if (wdColor.HasValue)
+            target.Font.Color = wdColor.Value;
     }
 
     /// <inheritdoc />

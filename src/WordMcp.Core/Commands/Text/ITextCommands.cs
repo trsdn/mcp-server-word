@@ -41,13 +41,19 @@ public interface ITextCommands
     TextResult Append(IWordBatch batch, string text, bool newParagraph = true);
 
     /// <summary>
-    /// Finds occurrences of a search term.
+    /// Finds occurrences of a search term, optionally using Word wildcards or formatting filters.
     /// </summary>
     /// <param name="batch">The Word batch to operate on.</param>
-    /// <param name="searchText">The term to search for.</param>
+    /// <param name="searchText">The term or wildcard pattern to search for (may be empty when filtering by format).</param>
     /// <param name="matchCase">Whether the search is case sensitive.</param>
     /// <param name="matchWholeWord">Whether only whole words match.</param>
     /// <param name="maxResults">Maximum number of matches to return.</param>
+    /// <param name="matchWildcards">Whether to interpret <paramref name="searchText"/> as a Word wildcard pattern.</param>
+    /// <param name="findStyle">Optional style name that matches must have.</param>
+    /// <param name="findBold">Optional bold formatting filter.</param>
+    /// <param name="findItalic">Optional italic formatting filter.</param>
+    /// <param name="findFontName">Optional font family filter.</param>
+    /// <param name="findColor">Optional hex colour filter, for example <c>#FF0000</c>.</param>
     /// <returns>The matches found.</returns>
     [ServiceAction("find")]
     FindResult Find(
@@ -55,17 +61,34 @@ public interface ITextCommands
         string searchText,
         bool matchCase = false,
         bool matchWholeWord = false,
-        int maxResults = 100);
+        int maxResults = 100,
+        bool matchWildcards = false,
+        string? findStyle = null,
+        bool? findBold = null,
+        bool? findItalic = null,
+        string? findFontName = null,
+        string? findColor = null);
 
     /// <summary>
-    /// Replaces occurrences of a search term.
+    /// Replaces occurrences of a search term, optionally using Word wildcards and formatting on search and replacement.
     /// </summary>
     /// <param name="batch">The Word batch to operate on.</param>
-    /// <param name="searchText">The term to search for.</param>
+    /// <param name="searchText">The term or wildcard pattern to search for.</param>
     /// <param name="replaceText">The replacement text.</param>
     /// <param name="matchCase">Whether the search is case sensitive.</param>
     /// <param name="matchWholeWord">Whether only whole words match.</param>
     /// <param name="replaceAll">Whether to replace all occurrences or only the first.</param>
+    /// <param name="matchWildcards">Whether to interpret <paramref name="searchText"/> as a Word wildcard pattern.</param>
+    /// <param name="findStyle">Optional style filter for matched text.</param>
+    /// <param name="findBold">Optional bold filter for matched text.</param>
+    /// <param name="findItalic">Optional italic filter for matched text.</param>
+    /// <param name="findFontName">Optional font filter for matched text.</param>
+    /// <param name="findColor">Optional hex colour filter for matched text.</param>
+    /// <param name="replaceStyle">Optional style to apply to the replacement.</param>
+    /// <param name="replaceBold">Optional bold setting for the replacement.</param>
+    /// <param name="replaceItalic">Optional italic setting for the replacement.</param>
+    /// <param name="replaceFontName">Optional font family for the replacement.</param>
+    /// <param name="replaceColor">Optional hex colour for the replacement.</param>
     /// <returns>The number of replacements performed.</returns>
     [ServiceAction("replace")]
     ReplaceResult Replace(
@@ -74,7 +97,18 @@ public interface ITextCommands
         string replaceText,
         bool matchCase = false,
         bool matchWholeWord = false,
-        bool replaceAll = true);
+        bool replaceAll = true,
+        bool matchWildcards = false,
+        string? findStyle = null,
+        bool? findBold = null,
+        bool? findItalic = null,
+        string? findFontName = null,
+        string? findColor = null,
+        string? replaceStyle = null,
+        bool? replaceBold = null,
+        bool? replaceItalic = null,
+        string? replaceFontName = null,
+        string? replaceColor = null);
 
     /// <summary>
     /// Applies character formatting to a character range.

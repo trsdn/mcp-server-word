@@ -164,6 +164,129 @@ public sealed class SectionCommands : ISectionCommands
         });
     }
 
+    /// <inheritdoc />
+    public SectionResult SetLayout(
+        IWordBatch batch,
+        int? sectionIndex = null,
+        int? columns = null,
+        double? columnSpacing = null,
+        bool? columnLineBetween = null,
+        bool? lineNumbering = null,
+        int? lineNumberStart = null,
+        int? lineNumberStep = null,
+        string? lineNumberRestart = null,
+        bool? autoHyphenation = null)
+    {
+        ArgumentNullException.ThrowIfNull(batch);
+
+        if (sectionIndex is int s)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(s, 1);
+        }
+
+        if (columns is int col)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(col, 1);
+        }
+
+        if (columnSpacing is double cs && cs < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(columnSpacing), cs, "columnSpacing cannot be negative.");
+        }
+
+        if (lineNumberStart is int lns)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(lns, 1);
+        }
+
+        if (lineNumberStep is int lnStep)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(lnStep, 1);
+        }
+
+        if (columns is null && columnSpacing is null && columnLineBetween is null
+            && lineNumbering is null && lineNumberStart is null && lineNumberStep is null
+            && lineNumberRestart is null && autoHyphenation is null)
+        {
+            throw new ArgumentException("Specify at least one layout option.", nameof(sectionIndex));
+        }
+
+        int? wdRestart = lineNumberRestart is null ? null : WordConversions.ToWdNumberingRule(lineNumberRestart);
+
+        return batch.Execute((ctx, ct) =>
+        {
+            dynamic doc = ctx.Document;
+            int total = (int)doc.Sections.Count;
+
+            if (autoHyphenation is bool hyp)
+            {
+                doc.AutoHyphenation = hyp;
+            }
+
+            int from = sectionIndex ?? 1;
+            int to = sectionIndex ?? total;
+            if (sectionIndex is int idx)
+            {
+                _ = GetSection(doc, idx, total);
+            }
+
+            for (int i = from; i <= to; i++)
+            {
+                ct.ThrowIfCancellationRequested();
+                dynamic pageSetup = doc.Sections[i].PageSetup;
+
+                if (columns is int colCount)
+                {
+                    pageSetup.TextColumns.SetCount(colCount);
+                }
+
+                if (columnSpacing is double spacing)
+                {
+                    pageSetup.TextColumns.Spacing = (float)spacing;
+                }
+
+                if (columnLineBetween is bool lineBetween)
+                {
+                    pageSetup.TextColumns.LineBetween = lineBetween ? ComInteropConstants.MsoTrue : ComInteropConstants.MsoFalse;
+                }
+
+                if (lineNumbering is not null || lineNumberStart is not null || lineNumberStep is not null || wdRestart is not null)
+                {
+                    dynamic ln = pageSetup.LineNumbering;
+                    if (lineNumbering is bool enabled)
+                    {
+                        ln.Active = enabled ? ComInteropConstants.MsoTrue : ComInteropConstants.MsoFalse;
+                    }
+
+                    if (lineNumberStart is int startVal)
+                    {
+                        ln.StartingNumber = startVal;
+                    }
+
+                    if (lineNumberStep is int stepVal)
+                    {
+                        ln.CountBy = stepVal;
+                    }
+
+                    if (wdRestart is int restartVal)
+                    {
+                        ln.RestartMode = restartVal;
+                    }
+                }
+            }
+
+            int described = sectionIndex ?? 1;
+            return new SectionResult
+            {
+                Section = Describe(doc.Sections[described], described),
+                TotalCount = total,
+                Message = sectionIndex is null
+                    ? $"Layout updated for all {total} section(s)."
+                    : $"Layout updated for section {sectionIndex}."
+            };
+        });
+    }
+
     private static void ValidateMargin(double? margin, string parameterName)
     {
         if (margin is double value && value < 0)

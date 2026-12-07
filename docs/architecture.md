@@ -87,6 +87,17 @@ Nothing in this project holds a COM object any more — not even indirectly. Tha
 `WORDMCP_SERVICE_MODE=daemon` a working switch rather than a promise: the same tool call runs
 in-process or travels down a pipe to another process, and no tool can tell which.
 
+### WordMcp.CLI
+
+`wordcli` is a separate .NET tool for scripts and coding agents that do not speak MCP. It reads
+`[ServiceCategory]` and `[ServiceAction]` from the same command interfaces at startup, so every
+new category or action is exposed by the CLI without another hand-maintained command registry.
+
+Session and document commands go through `WordMcp.Service` over the same per-user named pipe used
+by daemon-mode MCP clients. The CLI starts `wordcli service run` on demand, while `service
+status`, `service start` and `service stop` expose lifecycle operations. Results are one JSON object
+per invocation; `--output` writes that JSON or decodes screenshot image data to a file.
+
 ### WordMcp.Service
 
 Holds the sessions so they can outlive a single client. `WordMcpService` owns the

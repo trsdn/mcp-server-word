@@ -93,6 +93,45 @@ public sealed class DocumentPropertiesResult : ResultBase
 }
 
 /// <summary>
+/// A user-defined custom document property.
+/// </summary>
+public sealed class CustomPropertyInfo
+{
+    /// <summary>Gets or sets the property name.</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the string representation of the property value.</summary>
+    public string Value { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// List of custom document properties.
+/// </summary>
+public sealed class CustomPropertiesResult : ResultBase
+{
+    /// <summary>Gets or sets the total number of custom properties.</summary>
+    public int TotalCount { get; set; }
+
+    /// <summary>Gets or sets the custom properties.</summary>
+    public IReadOnlyList<CustomPropertyInfo> Properties { get; set; } = [];
+}
+
+/// <summary>
+/// Active window view and zoom settings of a document.
+/// </summary>
+public sealed class DocumentViewResult : ResultBase
+{
+    /// <summary>Gets or sets the view type: print, web, outline, draft or read.</summary>
+    public string ViewType { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the zoom percentage (10-500).</summary>
+    public int ZoomPercent { get; set; }
+
+    /// <summary>Gets or sets whether formatting marks are shown.</summary>
+    public bool ShowFormattingMarks { get; set; }
+}
+
+/// <summary>
 /// Result of an export or save-as operation.
 /// </summary>
 public sealed class ExportResult : ResultBase
