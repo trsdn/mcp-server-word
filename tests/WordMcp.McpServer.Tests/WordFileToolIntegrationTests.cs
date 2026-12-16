@@ -8,6 +8,7 @@ namespace WordMcp.McpServer.Tests;
 /// The one path the bridge tests cannot fake: a document really being created, saved, listed and
 /// closed through the file tool. Requires Word.
 /// </summary>
+[Collection(SharedServiceBridge.Name)]
 [Trait("Category", "RequiresWord")]
 public sealed class WordFileToolIntegrationTests : IDisposable
 {
