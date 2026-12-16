@@ -3,7 +3,10 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using WordMcp.ComInterop;
 using WordMcp.ComInterop.Session;
+using WordMcp.Core.Commands.Paragraph;
+using WordMcp.Core.Models;
 using WordMcp.Service.Generated;
+using LocalDecisions;
 
 namespace WordMcp.Service;
 
@@ -21,6 +24,11 @@ namespace WordMcp.Service;
 /// </remarks>
 public sealed class WordMcpService : IDisposable
 {
+    private const int MaxDecisionParagraphs = 50;
+    private const int MaxDecisionLabelLength = 256;
+    private static readonly string[] ParagraphAlignments = ["left", "center", "right", "justify"];
+    private static readonly string[] ParagraphLineSpacingRules = ["single", "1.5", "double", "at-least", "exactly", "multiple"];
+
     /// <summary>
     /// The idle period used when the caller does not specify one.
     /// </summary>
@@ -170,8 +178,478 @@ public sealed class WordMcpService : IDisposable
             "session.close" => Close(request.SessionId, Args(request).Save ?? true),
             "session.list" => List(),
             "session.test" => Test(Args(request).FilePath),
+            "decision.choose" => await ChooseAsync(request, cancellationToken).ConfigureAwait(false),
             _ => InvokeTool(request)
         };
+
+    private static readonly string[] DecisionActions = ["paragraph.set-style", "paragraph.set-alignment", "paragraph.format"];
+    private static readonly Dictionary<string, string> DecisionArgumentActions = new(StringComparer.Ordinal)
+    {
+        ["style"] = "paragraph.set-style",
+        ["alignment"] = "paragraph.set-alignment",
+        ["space_before"] = "paragraph.format",
+        ["space_after"] = "paragraph.format",
+        ["line_spacing"] = "paragraph.format",
+        ["line_spacing_rule"] = "paragraph.format",
+        ["left_indent"] = "paragraph.format",
+        ["right_indent"] = "paragraph.format",
+        ["first_line_indent"] = "paragraph.format",
+        ["keep_with_next"] = "paragraph.format",
+        ["keep_together"] = "paragraph.format",
+        ["page_break_before"] = "paragraph.format"
+    };
+
+    private static readonly Dictionary<string, string> DecisionActionDescriptions = new(StringComparer.Ordinal)
+    {
+        ["paragraph.set-style"] = "apply a style, e.g. turn text into a heading (Heading 1, Title) or back to Normal",
+        ["paragraph.set-alignment"] = "align a paragraph left, centered, right or justified",
+        ["paragraph.format"] = "change spacing, indents, line spacing or page-break rules"
+    };
+
+    private async Task<ServiceResponse> ChooseAsync(ServiceRequest request, CancellationToken cancellationToken)
+    {
+        var args = request.Args is null
+            ? new DecisionArgs()
+            : ServiceProtocol.Deserialize<DecisionArgs>(request.Args) ?? new DecisionArgs();
+        var steps = ParseDecisionSteps(request.Args);
+        ArgumentException.ThrowIfNullOrWhiteSpace(args.Goal);
+        if (!double.IsFinite(args.Threshold) || args.Threshold is < 0.5 or > 1)
+        {
+            throw new ArgumentException("threshold must be between 0.5 and 1.");
+        }
+
+        if (args.Execute && steps is null)
+        {
+            throw new ArgumentException("execute requires a steps array.");
+        }
+
+        LocalDecision.EnsureEnabled(args.AllowCloud);
+
+        var paragraphList = new ParagraphCommands().List(GetBatch(request.SessionId), take: MaxDecisionParagraphs + 1);
+        EnsureDecisionScope(paragraphList.TotalCount);
+        var targets = paragraphList.Paragraphs.ToDictionary(
+            paragraph => $"paragraph:{paragraph.Index}",
+            BuildDecisionTargetLabel,
+            StringComparer.Ordinal);
+
+        if (steps is not null)
+        {
+            var plan = await LocalDecision.ChoosePlanAsync(
+                args.Goal,
+                "paragraph",
+                targets,
+                DecisionActions,
+                steps.Select(step => step.Text).ToArray(),
+                args.AllowCloud,
+                args.Threshold,
+                DecisionActionDescriptions,
+                cancellationToken).ConfigureAwait(false);
+
+            if (args.Execute)
+            {
+                var preparedArgs = new Dictionary<int, Dictionary<string, JsonElement>>();
+                var execution = ExecutePlan(
+                    plan,
+                    step =>
+                    {
+                        try
+                        {
+                            preparedArgs.Add(
+                                step.Step,
+                                BuildDecisionActionArgs(step, steps[step.Step - 1].Args));
+                            return null;
+                        }
+                        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+                        {
+                            return ex.Message;
+                        }
+                    },
+                    step => InvokeTool(new ServiceRequest
+                    {
+                        Command = step.Action!,
+                        SessionId = request.SessionId,
+                        Args = JsonSerializer.Serialize(preparedArgs[step.Step]),
+                        Source = "decision.execute"
+                    }));
+                return ServiceResponse.Ok(execution);
+            }
+
+            return ServiceResponse.Ok(plan);
+        }
+
+        var result = await LocalDecision.ChooseAsync(
+            args.Goal,
+            "paragraph",
+            targets,
+            DecisionActions,
+            args.AllowCloud,
+            args.Threshold,
+            DecisionActionDescriptions,
+            cancellationToken).ConfigureAwait(false);
+
+        return ServiceResponse.Ok(result);
+    }
+
+    private static List<ParsedDecisionStep>? ParseDecisionSteps(string? argsJson)
+    {
+        if (string.IsNullOrWhiteSpace(argsJson))
+        {
+            return null;
+        }
+
+        using var document = JsonDocument.Parse(argsJson);
+        if (document.RootElement.ValueKind != JsonValueKind.Object
+            || !document.RootElement.TryGetProperty("steps", out var stepsElement))
+        {
+            return null;
+        }
+
+        if (stepsElement.ValueKind != JsonValueKind.Array)
+        {
+            throw new ArgumentException("steps must be a JSON array of strings or objects with text and optional args.");
+        }
+
+        var elements = stepsElement.EnumerateArray().ToArray();
+        if (elements.Length is < 1 or > LocalDecision.MaxPlanSteps)
+        {
+            throw new ArgumentException($"steps must contain 1-{LocalDecision.MaxPlanSteps} strings or objects.");
+        }
+
+        var steps = new List<ParsedDecisionStep>(elements.Length);
+        for (var index = 0; index < elements.Length; index++)
+        {
+            var step = elements[index];
+            if (step.ValueKind == JsonValueKind.String)
+            {
+                var text = step.GetString()!;
+                ValidateDecisionStepText(text, index);
+                steps.Add(new ParsedDecisionStep(text, new Dictionary<string, JsonElement>(StringComparer.Ordinal)));
+                continue;
+            }
+
+            if (step.ValueKind != JsonValueKind.Object)
+            {
+                throw new ArgumentException("Each step must be a string or an object with text and optional args.");
+            }
+
+            var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            foreach (var property in step.EnumerateObject())
+            {
+                if (!properties.TryAdd(property.Name, property.Value))
+                {
+                    throw new ArgumentException($"steps[{index}] contains duplicate property '{property.Name}'.");
+                }
+            }
+
+            if (properties.Keys.Any(key => key is not ("text" or "args")))
+            {
+                throw new ArgumentException($"steps[{index}] accepts only 'text' and 'args' properties.");
+            }
+
+            if (!properties.TryGetValue("text", out var textElement) || textElement.ValueKind != JsonValueKind.String)
+            {
+                throw new ArgumentException($"steps[{index}].text must contain 1-200 non-whitespace characters.");
+            }
+
+            var stepText = textElement.GetString()!;
+            ValidateDecisionStepText(stepText, index);
+            var stepArgs = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+            if (properties.TryGetValue("args", out var argsElement))
+            {
+                if (argsElement.ValueKind != JsonValueKind.Object)
+                {
+                    throw new ArgumentException($"steps[{index}].args must be a JSON object.");
+                }
+
+                foreach (var property in argsElement.EnumerateObject())
+                {
+                    var name = NormalizeDecisionArgumentName(property.Name);
+                    if (!DecisionArgumentActions.ContainsKey(name))
+                    {
+                        throw new ArgumentException(
+                            $"Unknown argument '{property.Name}' in steps[{index}].args.");
+                    }
+
+                    if (!stepArgs.TryAdd(name, property.Value.Clone()))
+                    {
+                        throw new ArgumentException(
+                            $"steps[{index}].args contains duplicate aliases for '{name}'.");
+                    }
+
+                    ValidateDecisionArgument(name, property.Value, index);
+                }
+            }
+
+            if (stepArgs.Keys.Select(key => DecisionArgumentActions[key]).Distinct(StringComparer.Ordinal).Count() > 1)
+            {
+                throw new ArgumentException($"steps[{index}].args cannot mix arguments for different paragraph actions.");
+            }
+
+            steps.Add(new ParsedDecisionStep(stepText, stepArgs));
+        }
+
+        return steps;
+    }
+
+    private static void ValidateDecisionStepText(string text, int index)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 200)
+        {
+            throw new ArgumentException($"steps[{index}] must contain 1-200 non-whitespace characters.");
+        }
+    }
+
+    private static string NormalizeDecisionArgumentName(string name)
+    {
+        var normalized = name.Replace("-", string.Empty, StringComparison.Ordinal)
+            .Replace("_", string.Empty, StringComparison.Ordinal);
+        foreach (var canonical in DecisionArgumentActions.Keys)
+        {
+            if (canonical.Replace("_", string.Empty, StringComparison.Ordinal)
+                .Equals(normalized, StringComparison.OrdinalIgnoreCase))
+            {
+                return canonical;
+            }
+        }
+
+        return string.Empty;
+    }
+
+    private static void ValidateDecisionArgument(string name, JsonElement value, int stepIndex)
+    {
+        if (value.ValueKind == JsonValueKind.Null)
+        {
+            throw new ArgumentException($"steps[{stepIndex}].args.{name} cannot be null.");
+        }
+
+        if (name is "style" or "alignment" or "line_spacing_rule")
+        {
+            if (value.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(value.GetString()))
+            {
+                throw new ArgumentException($"steps[{stepIndex}].args.{name} must be a non-empty string.");
+            }
+
+            if (name == "alignment"
+                && !ParagraphAlignments.Contains(value.GetString(), StringComparer.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException("alignment must be left, center, right or justify.");
+            }
+
+            if (name == "line_spacing_rule"
+                && !ParagraphLineSpacingRules.Contains(value.GetString(), StringComparer.OrdinalIgnoreCase))
+            {
+                throw new ArgumentException(
+                    "line-spacing-rule must be single, 1.5, double, at-least, exactly or multiple.");
+            }
+
+            return;
+        }
+
+        if (name is "space_before" or "space_after" or "line_spacing" or "left_indent" or "right_indent" or "first_line_indent")
+        {
+            if (value.ValueKind != JsonValueKind.Number || !value.TryGetDouble(out var number) || !double.IsFinite(number))
+            {
+                throw new ArgumentException($"steps[{stepIndex}].args.{name} must be a finite number.");
+            }
+
+            if ((name is "space_before" or "space_after") && number < 0)
+            {
+                throw new ArgumentException($"{name.Replace('_', '-')} cannot be negative.");
+            }
+
+            if (name == "line_spacing" && number <= 0)
+            {
+                throw new ArgumentException("line-spacing must be greater than 0.");
+            }
+
+            return;
+        }
+
+        if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            throw new ArgumentException($"steps[{stepIndex}].args.{name} must be a boolean.");
+        }
+    }
+
+    internal static DecisionExecutionResult ExecutePlan(
+        PlanResult plan,
+        Func<PlanStep, string?> validateSelected,
+        Func<PlanStep, ServiceResponse> executeSelected)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(validateSelected);
+        ArgumentNullException.ThrowIfNull(executeSelected);
+
+        var unresolved = plan.Steps.FirstOrDefault(step => step.Outcome != "selected");
+        if (unresolved is not null)
+        {
+            var message = unresolved.Outcome == "abstained"
+                ? $"Plan execution needs every step resolved; step {unresolved.Step} abstained."
+                : $"Plan execution needs every step resolved; step {unresolved.Step} was not selected.";
+            return new DecisionExecutionResult(
+                false,
+                plan,
+                plan.Steps.Select(step => ExecutionStep(step, false,
+                    step.Step == unresolved.Step ? message : null, null)).ToArray(),
+                message);
+        }
+
+        foreach (var step in plan.Steps)
+        {
+            string? error;
+            try
+            {
+                error = validateSelected(step);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                error = ex.Message;
+            }
+
+            if (!string.IsNullOrWhiteSpace(error))
+            {
+                return new DecisionExecutionResult(
+                    false,
+                    plan,
+                    plan.Steps.Select(item => ExecutionStep(item, false,
+                        item.Step == step.Step ? error : null, null)).ToArray(),
+                    error);
+            }
+        }
+
+        var results = new List<DecisionExecutionStep>(plan.Steps.Count);
+        for (var index = 0; index < plan.Steps.Count; index++)
+        {
+            var step = plan.Steps[index];
+            try
+            {
+                var response = executeSelected(step);
+                if (!response.Success)
+                {
+                    var message = response.ErrorMessage ?? "The paragraph command failed.";
+                    results.Add(ExecutionStep(step, false, message, null));
+                    results.AddRange(plan.Steps.Skip(index + 1)
+                        .Select(item => ExecutionStep(item, false, "Not executed because an earlier step failed.", null)));
+                    return new DecisionExecutionResult(false, plan, results, message);
+                }
+
+                using var resultDocument = JsonDocument.Parse(response.Result ?? "null");
+                results.Add(ExecutionStep(step, true, null, resultDocument.RootElement.Clone()));
+            }
+#pragma warning disable CA1031 // A failed per-step command is returned in that step's result.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                results.Add(ExecutionStep(step, false, ex.Message, null));
+                results.AddRange(plan.Steps.Skip(index + 1)
+                    .Select(item => ExecutionStep(item, false, "Not executed because an earlier step failed.", null)));
+                return new DecisionExecutionResult(false, plan, results, ex.Message);
+            }
+        }
+
+        return new DecisionExecutionResult(true, plan, results, null);
+    }
+
+    private static DecisionExecutionStep ExecutionStep(
+        PlanStep step,
+        bool executed,
+        string? error,
+        object? result)
+        => new(step.Step, step.Text, step.Outcome, step.Target, step.Action, step.Model, executed, result, error);
+
+    private static Dictionary<string, JsonElement> BuildDecisionActionArgs(
+        PlanStep step,
+        IReadOnlyDictionary<string, JsonElement> stepArgs)
+    {
+        if (step.Action is not ("paragraph.set-style" or "paragraph.set-alignment" or "paragraph.format"))
+        {
+            throw new InvalidOperationException($"Cannot execute unsupported action '{step.Action}'.");
+        }
+
+        if (step.Target is null
+            || !step.Target.StartsWith("paragraph:", StringComparison.Ordinal)
+            || !int.TryParse(step.Target.AsSpan("paragraph:".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+            || index < 1)
+        {
+            throw new InvalidOperationException($"Cannot execute invalid paragraph target '{step.Target}'.");
+        }
+
+        if (stepArgs.Keys.Any(name => !DecisionArgumentActions[name].Equals(step.Action, StringComparison.Ordinal)))
+        {
+            throw new ArgumentException($"The supplied args do not match selected action '{step.Action}'.");
+        }
+
+        var required = step.Action switch
+        {
+            "paragraph.set-style" => "style",
+            "paragraph.set-alignment" => "alignment",
+            "paragraph.format" => null,
+            _ => throw new InvalidOperationException($"Cannot execute unsupported action '{step.Action}'.")
+        };
+        if (required is not null && !stepArgs.ContainsKey(required))
+        {
+            throw new ArgumentException($"args.{required.Replace('_', '-')} is required to execute '{step.Action}'.");
+        }
+
+        if (step.Action == "paragraph.format" && stepArgs.Count == 0)
+        {
+            throw new ArgumentException("At least one paragraph format argument is required to execute paragraph.format.");
+        }
+
+        using var indexDocument = JsonDocument.Parse(index.ToString(CultureInfo.InvariantCulture));
+        var actionArgs = new Dictionary<string, JsonElement>(StringComparer.Ordinal)
+        {
+            ["index"] = indexDocument.RootElement.Clone()
+        };
+        foreach (var (name, value) in stepArgs)
+        {
+            actionArgs.Add(name, value);
+        }
+
+        return actionArgs;
+    }
+
+    internal static void EnsureDecisionScope(int paragraphCount)
+    {
+        if (paragraphCount > MaxDecisionParagraphs)
+        {
+            throw new InvalidOperationException(
+                $"word_choose supports documents with at most {MaxDecisionParagraphs} paragraphs; "
+                + $"this document has {paragraphCount}. No partial decision was made.");
+        }
+    }
+
+    internal static string BuildDecisionTargetLabel(ParagraphInfo paragraph)
+    {
+        ArgumentNullException.ThrowIfNull(paragraph);
+        var style = Compact(paragraph.Style);
+        var alignment = Compact(paragraph.Alignment);
+        var text = Compact(paragraph.Text);
+        var prefix = FormattableString.Invariant($"Style: {Truncate(style, 48)}; alignment: {Truncate(alignment, 16)}; outline level: {paragraph.OutlineLevel}; text: ");
+        var textLength = Math.Max(0, MaxDecisionLabelLength - prefix.Length);
+        return Truncate(prefix + Truncate(text, textLength), MaxDecisionLabelLength);
+    }
+
+    private static string Compact(string? value)
+        => string.IsNullOrWhiteSpace(value)
+            ? string.Empty
+            : string.Join(' ', value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+
+    private static string Truncate(string value, int maxLength)
+    {
+        if (value.Length <= maxLength)
+        {
+            return value;
+        }
+
+        var length = maxLength;
+        if (length > 0 && char.IsHighSurrogate(value[length - 1]))
+        {
+            length--;
+        }
+
+        return value[..length];
+    }
 
     /// <summary>
     /// Runs a generated tool command against an open session.
@@ -417,4 +895,34 @@ public sealed class WordMcpService : IDisposable
 
         public int? TimeoutSeconds { get; init; }
     }
+
+    private sealed class DecisionArgs
+    {
+        public string Goal { get; init; } = string.Empty;
+
+        public bool AllowCloud { get; init; }
+
+        public double Threshold { get; init; } = 0.75;
+
+        public bool Execute { get; init; }
+    }
+
+    private sealed record ParsedDecisionStep(string Text, IReadOnlyDictionary<string, JsonElement> Args);
+
+    internal sealed record DecisionExecutionResult(
+        bool Success,
+        PlanResult Plan,
+        IReadOnlyList<DecisionExecutionStep> Steps,
+        string? Error);
+
+    internal sealed record DecisionExecutionStep(
+        int Step,
+        string Text,
+        string Outcome,
+        string? Target,
+        string? Action,
+        string? Model,
+        bool Executed,
+        object? Result,
+        string? Error);
 }

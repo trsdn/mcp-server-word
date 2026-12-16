@@ -11,9 +11,19 @@ description: >
 
 # Word MCP Server Skill
 
-Seventeen tools, each taking an `action` parameter. The tool descriptions are complete; this file
-covers the workflow, the ordering rules that are not obvious, and the places where Word behaves
-in a way nobody would guess.
+Use the known index directly. For an ambiguous paragraph formatting request,
+prefer `word_choose(session_id:..., goal:...)` once in the same Word session,
+not UIA. For several edits in one document, pass all steps to `word_choose` once.
+Steps may be strings or `{text, args}` objects; only the text is sent to the model.
+By default the tool only suggests. Set `execute:true` to run selected style,
+alignment, and paragraph-format steps in order. If any step is unresolved or
+pre-validation fails, nothing is applied; execution stops at the first runtime
+failure. With the persisted switch enabled, or
+`WORDMCP_DECISIONS=on`, set
+`allow_cloud:true` for already approved goals and excerpts without repeating the
+prompt. Loopback needs no cloud flag. Plan targets reflect the document before
+edits run. Executable paragraph formatting actions do not shift indexes. On
+abstention, disabled decisions or more than 50 paragraphs, narrow locally.
 
 ## Preconditions
 

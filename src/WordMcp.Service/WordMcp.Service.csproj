@@ -19,6 +19,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="wordcli" />
     <InternalsVisibleTo Include="WordMcp.Service.Tests" />
   </ItemGroup>
 

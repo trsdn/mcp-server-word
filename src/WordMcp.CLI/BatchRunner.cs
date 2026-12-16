@@ -97,9 +97,15 @@ internal static class BatchRunner
             {
                 throw new CliUsageException($"Batch entry at index {i} is missing 'command'.");
             }
+            if (entries[i].Command == "decision.choose")
+            {
+                LocalDecisions.LocalDecision.EnsureEnabled(entries[i].Args is { ValueKind: JsonValueKind.Object } options
+                    && options.TryGetProperty("allowCloud", out var consent) && consent.ValueKind == JsonValueKind.True);
+            }
         }
 
-        var client = new CliServiceClient(pipeName);
+        using var connection = await new CliServiceClient(pipeName).ConnectBatchAsync().ConfigureAwait(false);
+        var requestTimeout = new ServiceClientOptions().RequestTimeout;
         var activeSession = defaultSessionId;
         var hasErrors = false;
 
@@ -110,13 +116,22 @@ internal static class BatchRunner
             var sessionId = entry.SessionId ?? activeSession;
             var normalizedArgs = NormalizeArgs(command, entry.Args, categories);
 
-            var response = await client.SendAsync(new ServiceRequest
+            using var timeout = new CancellationTokenSource(requestTimeout);
+            ServiceResponse response;
+            try
             {
-                Command = command,
-                SessionId = sessionId,
-                Args = normalizedArgs,
-                Source = "cli-batch"
-            }).ConfigureAwait(false);
+                response = await connection.ExchangeAsync(new ServiceRequest
+                {
+                    Command = command,
+                    SessionId = sessionId,
+                    Args = normalizedArgs,
+                    Source = "cli-batch"
+                }, timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                response = ServiceResponse.Fail("Word batch request timed out. Command outcome unknown.", nameof(TimeoutException));
+            }
 
             if (response.Success
                 && activeSession is null
@@ -148,7 +163,7 @@ internal static class BatchRunner
             if (!response.Success)
             {
                 hasErrors = true;
-                if (stopOnError)
+                if (stopOnError || connection.IsBroken)
                 {
                     break;
                 }

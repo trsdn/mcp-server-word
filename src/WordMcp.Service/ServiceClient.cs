@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 using Microsoft.Extensions.Logging;
 
 namespace WordMcp.Service;
@@ -49,7 +48,7 @@ public sealed class ServiceClientOptions
 /// Talks to a <see cref="ServiceHost"/> over a named pipe, starting the daemon when needed.
 /// </summary>
 /// <remarks>
-/// <para>Every request gets its own connection. That costs a few hundred microseconds on local
+/// <para>Standalone requests get their own connection. That costs a few hundred microseconds on local
 /// IPC and buys reconnection for free: a daemon that exited on its idle timeout is simply started
 /// again by the next call, with no stale-socket state to reason about.</para>
 /// <para>Transport failures are returned as unsuccessful responses rather than thrown, so callers
@@ -204,26 +203,9 @@ public sealed class ServiceClient : IDisposable
 
         try
         {
-            await using var pipe = ServiceSecurity.CreateClient(PipeName);
-            await pipe.ConnectAsync((int)_options.ConnectTimeout.TotalMilliseconds, timeout.Token)
-                .ConfigureAwait(false);
-
-            await using var writer = new StreamWriter(pipe, new UTF8Encoding(false), 4096, leaveOpen: true);
-            await writer.WriteLineAsync(ServiceProtocol.Serialize(request).AsMemory(), timeout.Token)
-                .ConfigureAwait(false);
-            await writer.FlushAsync(timeout.Token).ConfigureAwait(false);
-
-            using var reader = new StreamReader(pipe, new UTF8Encoding(false), false, 4096, leaveOpen: true);
-            var line = await reader.ReadLineAsync(timeout.Token).ConfigureAwait(false);
-
-            if (line is null)
-            {
-                return ServiceResponse.Fail(
-                    "The Word session service closed the connection without answering.", nameof(IOException));
-            }
-
-            return ServiceProtocol.Deserialize<ServiceResponse>(line)
-                ?? ServiceResponse.Fail("The Word session service sent an empty answer.", nameof(IOException));
+            using var connection = new ServiceConnection(PipeName);
+            await connection.ConnectAsync(_options.ConnectTimeout, timeout.Token).ConfigureAwait(false);
+            return await connection.ExchangeAsync(request, timeout.Token).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -238,7 +220,7 @@ public sealed class ServiceClient : IDisposable
         }
         catch (IOException)
         {
-            // The daemon died between connect and answer; treat it as unreachable and retry.
+            // Only connection establishment is retryable; ExchangeAsync reports lost replies.
             return null;
         }
         catch (UnauthorizedAccessException ex)

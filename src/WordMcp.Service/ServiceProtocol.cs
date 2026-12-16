@@ -17,6 +17,9 @@ namespace WordMcp.Service;
 /// </remarks>
 public static class ServiceProtocol
 {
+    internal const string CliCapabilities = "cli.capabilities";
+    internal const string CliTool = "cli.tool.v1";
+
     /// <summary>
     /// Gets the serializer options used for every message on the wire.
     /// </summary>
@@ -80,6 +83,7 @@ public sealed class ServiceResponse
     /// <summary>
     /// Gets a value indicating whether the command succeeded.
     /// </summary>
+    [JsonRequired]
     public bool Success { get; init; }
 
     /// <summary>

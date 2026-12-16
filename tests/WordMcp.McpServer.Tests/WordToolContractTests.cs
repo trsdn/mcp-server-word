@@ -69,4 +69,59 @@ public class WordToolContractTests
         using var doc = JsonDocument.Parse(json);
         Assert.False(doc.RootElement.GetProperty("success").GetBoolean());
     }
+
+    [Fact]
+    public void DecisionToolAcceptsStepObjectsAndExecuteOption()
+    {
+        var previous = Environment.GetEnvironmentVariable("WORDMCP_DECISIONS");
+        Environment.SetEnvironmentVariable("WORDMCP_DECISIONS", "off");
+        using var stepDocument = JsonDocument.Parse(
+            """{"text":"Make the title a heading","args":{"style":"Heading 1"}}""");
+
+        try
+        {
+            var json = WordDecisionTool.Choose(
+                "format the title",
+                "word-test-session",
+                steps: [stepDocument.RootElement.Clone()],
+                execute: true);
+
+            using var result = JsonDocument.Parse(json);
+            Assert.False(result.RootElement.GetProperty("success").GetBoolean());
+            Assert.Contains("Decisions are off", result.RootElement.GetProperty("errorMessage").GetString(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("WORDMCP_DECISIONS", previous);
+        }
+    }
+
+    [Fact]
+    public void DecisionToolRequiresStepsWhenExecuteIsRequested()
+    {
+        var json = WordDecisionTool.Choose("format the title", "word-test-session", execute: true);
+
+        using var result = JsonDocument.Parse(json);
+        Assert.False(result.RootElement.GetProperty("success").GetBoolean());
+        Assert.Contains("execute requires a steps array", result.RootElement.GetProperty("errorMessage").GetString(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DecisionToolRejectsUnknownStepArgumentsBeforeCheckingTheDecisionSwitch()
+    {
+        using var stepDocument = JsonDocument.Parse(
+            """{"text":"Format the title","args":{"mystery":"value"}}""");
+
+        var json = WordDecisionTool.Choose(
+            "format the title",
+            "word-test-session",
+            steps: [stepDocument.RootElement.Clone()]);
+
+        using var result = JsonDocument.Parse(json);
+        Assert.False(result.RootElement.GetProperty("success").GetBoolean());
+        Assert.Contains("Unknown argument 'mystery'", result.RootElement.GetProperty("errorMessage").GetString(),
+            StringComparison.Ordinal);
+    }
 }

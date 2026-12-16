@@ -19,6 +19,8 @@
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="9.0.4" />
     <!-- MCP SDK -->
     <PackageVersion Include="ModelContextProtocol" Version="0.9.0-preview.2" />
+    <!-- Transitive pin: 10.0.0-10.0.15 have GHSA-jhxf-6qff-p2jg and GHSA-mr7c-36pq-2g89 -->
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" />
     <!-- Testing Framework -->
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.9.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />

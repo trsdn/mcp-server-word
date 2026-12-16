@@ -16,6 +16,43 @@ internal sealed class CliServiceClient
 
     public string PipeName { get; }
 
+    public async Task<ServiceConnection> ConnectBatchAsync(CancellationToken cancellationToken = default)
+    {
+        if (PipeExists(PipeName))
+        {
+            try
+            {
+                return await OpenPipeAsync(FastConnectTimeout, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is TimeoutException or IOException)
+            {
+                // The idle service may have exited between enumeration and connect. Nothing was sent.
+            }
+        }
+
+        if (!await EnsureStartedAsync(cancellationToken).ConfigureAwait(false))
+        {
+            throw new TimeoutException($"The Word CLI service did not become ready on '{PipeName}'.");
+        }
+
+        return await OpenPipeAsync(new ServiceClientOptions().ConnectTimeout, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task<ServiceConnection> OpenPipeAsync(TimeSpan timeout, CancellationToken cancellationToken)
+    {
+        var connection = new ServiceConnection(PipeName);
+        try
+        {
+            await connection.ConnectAsync(timeout, cancellationToken).ConfigureAwait(false);
+            return connection;
+        }
+        catch
+        {
+            connection.Dispose();
+            throw;
+        }
+    }
+
     public static bool PipeExists(string pipeName)
     {
         var target = @"\\.\pipe\" + pipeName;
