@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <AssemblyName>wordcli-fast</AssemblyName>
+    <RootNamespace>WordMcp.CLI.Native</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <PublishTrimmed>true</PublishTrimmed>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\WordMcp.Service\ServiceConnection.cs" Link="ServiceConnection.cs" />
+    <Compile Include="..\WordMcp.Service\ServiceProtocol.cs" Link="ServiceProtocol.cs" />
+    <Compile Include="..\WordMcp.Service\ServiceSecurity.cs" Link="ServiceSecurity.cs" />
+  </ItemGroup>
+</Project>

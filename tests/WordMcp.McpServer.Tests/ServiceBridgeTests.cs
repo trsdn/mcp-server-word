@@ -9,6 +9,7 @@ namespace WordMcp.McpServer.Tests;
 /// answered before a document is ever touched, which is exactly the part that used to be
 /// duplicated between the tool and the service.
 /// </summary>
+[Collection(SharedServiceBridge.Name)]
 public class ServiceBridgeTests
 {
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();

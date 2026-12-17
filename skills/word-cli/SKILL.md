@@ -7,6 +7,29 @@ description: Automate Microsoft Word documents (.docx, .docm, .dotx) using the w
 
 Use `wordcli` instead of raw COM or `python-docx` for creating, reading, editing, formatting, reviewing, and exporting Word documents on Windows.
 
+## Choosing a paragraph
+
+Use a known paragraph index directly. For a semantic formatting request, prefer
+`wordcli -q choose -s <id> --goal "<goal>"` once over reading every paragraph. For several
+edits in one document, pass the caller-written steps in one `--steps` array. Use strings for
+suggestions, or objects with `text` and `args` to provide parameters such as `style`, `alignment`,
+or `space-after`. Only step text is sent to the model. Add `--execute` to apply selected formatting
+steps in order. If any step is unresolved or any selected step's arguments fail validation, nothing
+is applied. Execution stops at the first runtime failure. Without `--execute`, choose remains suggestion-only.
+
+Enable the local decision source once with `wordcli decision enable`; use
+`wordcli decision status` to inspect it and `wordcli decision disable` to turn it off.
+Configure its endpoint with `wordcli decision set --endpoint <url> --format systemone|decisions
+--model <id> --auth gh|none|env:VAR --escalate auto|none|<model>`. This replaces setting the
+enable environment variable before every session. `WORDMCP_DECISIONS=on|off` still overrides the
+persistent switch; other `WORDMCP_DECISION_*` variables override saved endpoint settings.
+For approved
+cloud use, add `--allow-cloud` without asking again within that scope. Otherwise
+use loopback or local lookup. Plan targets reflect the document before edits run.
+Paragraph indexes shift after inserts/deletes; order index-based edits from highest
+index down or re-check indexes. The three executable formatting actions do not shift indexes.
+On `abstained`, disabled decisions or more than 50 paragraphs, narrow locally. Never use UIA for this.
+
 ## Session Lifecycle
 
 ```powershell

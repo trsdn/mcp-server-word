@@ -10,6 +10,7 @@ namespace WordMcp.McpServer.Tests;
 /// because nothing else does — a mismatched name or a dropped default only shows up when a real
 /// document comes back changed. Requires Word.
 /// </summary>
+[Collection(SharedServiceBridge.Name)]
 [Trait("Category", "RequiresWord")]
 public sealed class GeneratedToolIntegrationTests : IDisposable
 {

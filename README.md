@@ -81,7 +81,19 @@ wordcli session close <SESSION_ID> --save
 
 The first document command starts a background service so Word sessions survive across separate
 `wordcli` invocations. Run `wordcli --help` or `wordcli <category> --help` for the full command
-and option list. See [`src/WordMcp.CLI/README.md`](src/WordMcp.CLI/README.md) for details.
+and option list. For repeated operations, use `wordcli batch` to share one connection or
+build the optional `wordcli-fast` launcher for an already running service. See the
+[CLI guide](src/WordMcp.CLI/README.md) for details.
+
+The `wordcli choose` command and MCP `word_choose` tool can suggest paragraph targets/actions or
+resolve a multi-step plan. The CLI `decision` command persists the decision switch and endpoint
+settings locally; `WORDMCP_DECISIONS=on|off` still overrides the saved switch. By default, choose
+only returns the plan. With `--execute` (CLI) or `execute: true` (MCP), selected style, alignment,
+and paragraph-format steps run in order. Execution is refused without applying changes if any step
+is unresolved or argument pre-validation fails, and stops at the first runtime failure. Plan targets
+describe the document before edits run. These formatting actions do not shift paragraph indexes.
+Decision support remains disabled by default; configuration and cloud-consent
+requirements are documented in the [CLI guide](src/WordMcp.CLI/README.md#decision-suggestions).
 
 ### Without installing
 

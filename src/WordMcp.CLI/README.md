@@ -39,6 +39,11 @@ returned by `session.open`/`session.create` are captured automatically):
 '@ | wordcli batch --stop-on-error
 ```
 
+The batch sends commands sequentially over one connection, without a ping per command.
+Ordinary command errors only stop the batch with `--stop-on-error`. A lost or malformed
+reply always stops it: the last change may already have been applied. Check the document
+before retrying. A batch does not roll back earlier changes.
+
 The first document command starts a per-user background service without holding caller stdout/stderr
 pipes open. Sessions remain available across separate `wordcli` processes, and the service exits
 after its idle timeout when no sessions are open.
@@ -59,6 +64,86 @@ wordcli <category> <action> --session <ID> [OPTIONS]
 Run `wordcli --help`, `wordcli <category> --help`, or
 `wordcli <category> <action> --help` for the generated command and option list.
 
+## Decision suggestions
+
+`wordcli choose` asks the configured decision model to suggest a paragraph target and action.
+With `--steps`, it resolves every caller-written step in one model call. Steps may be strings or
+objects with `text` and optional action `args`; only `text` is sent to the model. By default it only
+returns a decision. Add `--execute` to apply selected style, alignment, or paragraph-format steps
+in plan order. Execution is refused without applying changes if any step is unresolved or pre-validation
+fails, and stops at the first runtime failure. The supported scope is the full
+current document when it contains at most 50 paragraphs. Larger documents are rejected rather than
+silently assessing only a prefix. Each target label, including paragraph metadata and text excerpt,
+is capped at 256 characters. `--threshold` accepts values from 0.5 to 1 (default 0.75). Plan steps
+must be a JSON array of 1-10 strings or objects, with step text of 1-200 characters.
+
+```powershell
+wordcli choose --session <SESSION_ID> --goal "Which paragraph should be the document title?" --threshold 0.8
+wordcli choose --session <SESSION_ID> --goal "Format the requested content" --steps '["Make paragraph 2 a heading","Align paragraph 4 center"]'
+wordcli choose --session <SESSION_ID> --goal "Format the title and summary" --steps '[{"text":"Make the title a heading","args":{"style":"Heading 1"}},{"text":"Center the summary","args":{"alignment":"center"}}]' --execute
+```
+
+Plan targets reflect the document state before the plan runs. Executable actions are limited to
+`paragraph.set-style`, `paragraph.set-alignment`, and `paragraph.format`, which do not shift paragraph
+indexes. Each object accepts action parameters such as `{"style":"Heading 1"}`,
+`{"alignment":"center"}`, or `{"space-after":12}`. Unknown argument names and malformed values are
+rejected before the decision request; arguments are never included in the model input. The output
+includes the plan, per-step execution status/result/error, model names, escalation counts, and token
+usage. Without `--execute`, existing suggest-only behavior is unchanged.
+
+Decisions are disabled by default. The `decision` CLI command manages persistent settings in
+`%APPDATA%\wordmcp\decision.json`:
+
+```powershell
+wordcli decision status
+wordcli decision set --endpoint "http://127.0.0.1:PORT/" --format systemone --model "your-model" --auth none --escalate none
+wordcli decision enable
+# Later: wordcli decision disable
+# Remove saved settings: wordcli decision reset
+```
+
+The command prints the JSON from the local decision-settings API. `WORDMCP_DECISIONS=on|off`
+overrides the persisted enable/disable switch. The remaining environment variables also override
+their saved setting and remain supported:
+
+```powershell
+$env:WORDMCP_DECISION_ENDPOINT = "http://127.0.0.1:PORT/"
+$env:WORDMCP_DECISION_MODEL = "your-model"
+$env:WORDMCP_DECISION_FORMAT = "systemone" # or "decisions"
+$env:WORDMCP_DECISION_AUTH = "none"       # or "gh", or "env:VARIABLE_NAME"
+```
+
+The persistent switch replaces setting `WORDMCP_DECISIONS=on` before each session; use the
+environment switch when an explicit per-process override is needed. Endpoint environment variables
+must still be set before starting the CLI service or MCP process. If the CLI service is already
+running, close your sessions before restarting it to apply environment changes. Cloud processing
+remains denied unless the invocation also includes `--allow-cloud`. The default endpoint is GitHub
+Copilot System One; only grant consent for approved goals and paragraph excerpts.
+The MCP tool is `word_choose` and accepts the equivalent `allow_cloud` and `threshold`
+arguments plus an optional `steps` array of strings or `{ "text": "...", "args": {...} }` objects,
+and `execute: true` to run selected steps. `wordcli-fast choose` and `wordcli-fast decision`
+intentionally fall back to the managed CLI.
+
 Commands print one JSON object to stdout. Errors have `success: false` and use a non-zero exit
 code. `--output` / `-o` writes JSON to a file; for screenshot output it decodes the returned
 Base64 image instead.
+
+## Optional native launcher (local build)
+
+`wordcli-fast.exe` is an optional Windows x64 companion, not a replacement for `wordcli.exe`.
+Use the local installer from the repository root to package/install the managed tools and publish
+`wordcli-fast.exe` beside them:
+
+```powershell
+.\scripts\install-local.ps1 -Version 0.1.0-local.1
+```
+
+The optional native publish targets .NET 10 and requires its SDK and the Windows C++ build tools;
+the managed tools use the repository-pinned .NET 9 SDK.
+
+Keep both executables together. With a running CLI service, `wordcli-fast session list`
+and ordinary tool calls such as `wordcli-fast document get-info -s <ID>` use the pipe
+directly. Tool arguments are parsed by the managed CLI service after a compatibility check.
+Help, discovery, batch, file output, decision suggestions, other session commands, and cold starts use the
+adjacent managed executable. There is no automatic replay after sending a tool request.
+Set `WORDMCP_CLI_TRACE=1` for route diagnostics on stderr; use `wordcli` to bypass the launcher.

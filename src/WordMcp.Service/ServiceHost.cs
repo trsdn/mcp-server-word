@@ -23,6 +23,8 @@ public sealed class ServiceHost : IDisposable
     private readonly Mutex? _singleInstance;
     private int _disposed;
 
+    internal Func<ServiceRequest, ServiceRequest>? TranslateRequest { get; set; }
+
     private ServiceHost(WordMcpService service, string pipeName, Mutex? singleInstance, ILogger? logger)
     {
         _service = service;
@@ -237,10 +239,23 @@ public sealed class ServiceHost : IDisposable
         try
         {
             request = ServiceProtocol.Deserialize<ServiceRequest>(line);
+            if (request is not null && TranslateRequest is not null)
+            {
+                if (request.Command == ServiceProtocol.CliCapabilities)
+                {
+                    return ServiceResponse.Ok(ServiceProtocol.CliTool);
+                }
+
+                request = TranslateRequest(request);
+            }
         }
         catch (System.Text.Json.JsonException ex)
         {
             return ServiceResponse.Fail($"Malformed request: {ex.Message}", nameof(System.Text.Json.JsonException));
+        }
+        catch (ArgumentException ex)
+        {
+            return ServiceResponse.Fail(ex.Message);
         }
 
         return request is null

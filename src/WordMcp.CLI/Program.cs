@@ -10,6 +10,12 @@ internal static class Program
     private static readonly string[] HelpFlags = ["-h", "--help", "-?", "/?", "/h"];
     private static readonly string[] VersionFlags = ["-v", "--version"];
     private static readonly string[] QuietFlags = ["-q", "--quiet"];
+    private static readonly string[] ChooseStepArgumentNames =
+    [
+        "style", "alignment", "spacebefore", "spaceafter", "linespacing", "linespacingrule",
+        "leftindent", "rightindent", "firstlineindent", "keepwithnext", "keeptogether", "pagebreakbefore"
+    ];
+    private static readonly Lazy<IReadOnlyList<CliCategory>> ToolCatalog = new(CliCatalog.Load);
 
     public static async Task<int> Main(string[] args)
     {
@@ -44,6 +50,8 @@ internal static class Program
             {
                 "service" => await RunServiceCommandAsync(filteredArgs.Skip(1).ToArray()).ConfigureAwait(false),
                 "session" or "file" => await RunSessionCommandAsync(filteredArgs.Skip(1).ToArray()).ConfigureAwait(false),
+                "choose" => await RunChooseAsync(filteredArgs.Skip(1).ToArray()).ConfigureAwait(false),
+                "decision" => RunDecisionCommand(filteredArgs.Skip(1).ToArray()),
                 "list-actions" => RunListActions(filteredArgs.Skip(1).ToArray()),
                 "schema" => RunSchema(filteredArgs.Skip(1).ToArray()),
                 "batch" => await BatchRunner.RunAsync(
@@ -101,29 +109,26 @@ internal static class Program
         }
     }
 
+    private static CliCategory FindCategory(string name)
+        => ToolCatalog.Value.FirstOrDefault(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new CliUsageException($"Unknown command '{name}'. Run 'wordcli --help' for available commands.");
+
+    private static CliAction FindAction(CliCategory category, string name)
+        => category.FindAction(name)
+            ?? throw new CliUsageException(
+                $"Unknown action '{name}' for '{category.Name}'. Valid actions: "
+                + string.Join(", ", category.Actions.Select(item => item.Name)));
+
     private static async Task<int> RunToolCommandAsync(string[] args)
     {
-        var categories = CliCatalog.Load();
-        var categoryName = args[0].ToLowerInvariant();
-        var category = categories.FirstOrDefault(item =>
-            item.Name.Equals(categoryName, StringComparison.OrdinalIgnoreCase));
-
-        if (category is null)
-        {
-            throw new CliUsageException(
-                $"Unknown command '{args[0]}'. Run 'wordcli --help' for available commands.");
-        }
-
+        var category = FindCategory(args[0]);
         if (args.Length < 2 || IsHelp(args[1]))
         {
             WriteCategoryHelp(category);
             return 0;
         }
 
-        var action = category.FindAction(args[1])
-            ?? throw new CliUsageException(
-                $"Unknown action '{args[1]}' for '{category.Name}'. Valid actions: "
-                + string.Join(", ", category.Actions.Select(item => item.Name)));
+        var action = FindAction(category, args[1]);
 
         if (args.Skip(2).Any(IsHelp))
         {
@@ -132,15 +137,386 @@ internal static class Program
         }
 
         var parsed = CliParser.Parse(category, action, args.Skip(2).ToArray());
+        var response = await new CliServiceClient().SendAsync(ToRequest(parsed)).ConfigureAwait(false);
+
+        return WriteResponse(response, parsed.OutputPath);
+    }
+
+    private static async Task<int> RunChooseAsync(string[] args)
+    {
+        if (args.Length == 0 || args.Any(IsHelp))
+        {
+            WriteChooseHelp();
+            return 0;
+        }
+
+        string? sessionId = null;
+        string? goal = null;
+        JsonElement[]? steps = null;
+        var execute = false;
+        var allowCloud = false;
+        var threshold = 0.75;
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            var token = args[i];
+            if (token is "--session" or "-s")
+            {
+                sessionId = ReadChooseValue(args, ref i, token);
+            }
+            else if (token.StartsWith("--session=", StringComparison.OrdinalIgnoreCase))
+            {
+                sessionId = token[(token.IndexOf('=', StringComparison.Ordinal) + 1)..];
+            }
+            else if (token == "--goal")
+            {
+                goal = ReadChooseValue(args, ref i, token);
+            }
+            else if (token.StartsWith("--goal=", StringComparison.OrdinalIgnoreCase))
+            {
+                goal = token[(token.IndexOf('=', StringComparison.Ordinal) + 1)..];
+            }
+            else if (token == "--steps")
+            {
+                steps = ParseChoosePlanSteps(ReadChooseValue(args, ref i, token));
+            }
+            else if (token.StartsWith("--steps=", StringComparison.OrdinalIgnoreCase))
+            {
+                steps = ParseChoosePlanSteps(token[(token.IndexOf('=', StringComparison.Ordinal) + 1)..]);
+            }
+            else if (token == "--execute")
+            {
+                execute = true;
+            }
+            else if (token.StartsWith("--execute=", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = token[(token.IndexOf('=', StringComparison.Ordinal) + 1)..];
+                if (!bool.TryParse(value, out execute))
+                {
+                    throw new CliUsageException($"'{value}' is not a boolean for --execute.");
+                }
+            }
+            else if (token == "--allow-cloud")
+            {
+                allowCloud = true;
+            }
+            else if (token.StartsWith("--allow-cloud=", StringComparison.OrdinalIgnoreCase))
+            {
+                var value = token[(token.IndexOf('=', StringComparison.Ordinal) + 1)..];
+                if (!bool.TryParse(value, out allowCloud))
+                {
+                    throw new CliUsageException($"'{value}' is not a boolean for --allow-cloud.");
+                }
+            }
+            else if (token == "--threshold")
+            {
+                threshold = ParseChooseThreshold(ReadChooseValue(args, ref i, token));
+            }
+            else if (token.StartsWith("--threshold=", StringComparison.OrdinalIgnoreCase))
+            {
+                threshold = ParseChooseThreshold(token[(token.IndexOf('=', StringComparison.Ordinal) + 1)..]);
+            }
+            else
+            {
+                throw new CliUsageException($"Unknown choose option '{token}'. Run 'wordcli choose --help' for usage.");
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            throw new CliUsageException("A session id is required. Use --session <id> or -s <id>.");
+        }
+
+        if (string.IsNullOrWhiteSpace(goal))
+        {
+            throw new CliUsageException("A goal is required. Use --goal <TEXT>.");
+        }
+
+        if (execute && steps is null)
+        {
+            throw new CliUsageException("--execute requires --steps.");
+        }
+
+        LocalDecisions.LocalDecision.EnsureEnabled(allowCloud);
+        var decisionArgs = steps is null
+            ? ServiceProtocol.Serialize(new { goal, allowCloud, threshold })
+            : ServiceProtocol.Serialize(new { goal, allowCloud, threshold, steps, execute });
         var response = await new CliServiceClient().SendAsync(new ServiceRequest
+        {
+            Command = "decision.choose",
+            SessionId = sessionId,
+            Args = decisionArgs,
+            Source = "cli"
+        }).ConfigureAwait(false);
+
+        return WriteChooseResponse(response);
+    }
+
+    private static int WriteChooseResponse(ServiceResponse response)
+    {
+        if (!response.Success)
+        {
+            return WriteResponse(response);
+        }
+
+        var result = response.Result ?? """{"success":true}""";
+        Console.WriteLine(result);
+        using var document = JsonDocument.Parse(result);
+        return document.RootElement.ValueKind == JsonValueKind.Object
+            && document.RootElement.TryGetProperty("success", out var success)
+            && success.ValueKind == JsonValueKind.False
+                ? 1
+                : 0;
+    }
+
+    private static string ReadChooseValue(string[] args, ref int index, string option)
+    {
+        if (index + 1 >= args.Length)
+        {
+            throw new CliUsageException($"Option '{option}' requires a value.");
+        }
+
+        return args[++index];
+    }
+
+    internal static double ParseChooseThreshold(string value)
+    {
+        if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var threshold)
+            || !double.IsFinite(threshold)
+            || threshold is < 0.5 or > 1)
+        {
+            throw new CliUsageException($"'{value}' is not a valid threshold. Use a number from 0.5 to 1.");
+        }
+
+        return threshold;
+    }
+
+    internal static string[] ParseChooseSteps(string value)
+    {
+        var steps = ParseChoosePlanSteps(value);
+        if (steps.Any(step => step.ValueKind != JsonValueKind.String))
+        {
+            throw new CliUsageException("--steps must be a JSON array of strings.");
+        }
+
+        return steps.Select(step => step.GetString()!).ToArray();
+    }
+
+    internal static JsonElement[] ParseChoosePlanSteps(string value)
+    {
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(value);
+        }
+        catch (JsonException ex)
+        {
+            throw new CliUsageException($"--steps must be a JSON array of strings or objects: {ex.Message}", ex);
+        }
+
+        using (document)
+        {
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                throw new CliUsageException("--steps must be a JSON array of strings or objects.");
+            }
+
+            var elements = document.RootElement.EnumerateArray().ToArray();
+            if (elements.Length is < 1 or > LocalDecisions.LocalDecision.MaxPlanSteps)
+            {
+                throw new CliUsageException(
+                    $"--steps must contain 1-{LocalDecisions.LocalDecision.MaxPlanSteps} strings or objects.");
+            }
+
+            var steps = new JsonElement[elements.Length];
+            for (var i = 0; i < elements.Length; i++)
+            {
+                var element = elements[i];
+                if (element.ValueKind == JsonValueKind.String)
+                {
+                    var text = element.GetString()!;
+                    if (string.IsNullOrWhiteSpace(text) || text.Length > 200)
+                    {
+                        throw new CliUsageException($"--steps[{i}] must contain 1-200 non-whitespace characters.");
+                    }
+                }
+                else if (element.ValueKind == JsonValueKind.Object)
+                {
+                    if (!element.TryGetProperty("text", out var text)
+                        || text.ValueKind != JsonValueKind.String
+                        || string.IsNullOrWhiteSpace(text.GetString())
+                        || text.GetString()!.Length > 200)
+                    {
+                        throw new CliUsageException($"--steps[{i}].text must contain 1-200 non-whitespace characters.");
+                    }
+
+                    if (element.TryGetProperty("args", out var stepArgs)
+                        && stepArgs.ValueKind != JsonValueKind.Object)
+                    {
+                        throw new CliUsageException($"--steps[{i}].args must be a JSON object.");
+                    }
+
+                    if (stepArgs.ValueKind == JsonValueKind.Object)
+                    {
+                        var seenArgs = new HashSet<string>(StringComparer.Ordinal);
+                        foreach (var property in stepArgs.EnumerateObject())
+                        {
+                            var normalized = NormalizeChooseArgumentName(property.Name);
+                            if (!ChooseStepArgumentNames.Contains(normalized, StringComparer.Ordinal))
+                            {
+                                throw new CliUsageException($"Unknown argument '{property.Name}' in --steps[{i}].args.");
+                            }
+
+                            if (!seenArgs.Add(normalized))
+                            {
+                                throw new CliUsageException(
+                                    $"--steps[{i}].args contains duplicate aliases for '{normalized}'.");
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    throw new CliUsageException("--steps must contain strings or objects with text and optional args.");
+                }
+
+                steps[i] = element.Clone();
+            }
+
+            return steps;
+        }
+    }
+
+    private static string NormalizeChooseArgumentName(string name)
+        => name.Replace("-", string.Empty, StringComparison.Ordinal)
+            .Replace("_", string.Empty, StringComparison.Ordinal)
+            .ToLowerInvariant();
+
+    private static void WriteChooseHelp()
+        => Console.WriteLine("""
+            Ask the local decision model to suggest paragraph targets and actions. Use --execute to apply
+            a fully resolved, pre-validated plan in order; unresolved plans fail without applying changes.
+            Execution stops at the first runtime failure.
+            Plan targets reflect the document before edits run. Executable paragraph formatting actions do not shift indexes.
+
+            Usage:
+              wordcli choose --session <ID> --goal <TEXT> [--steps '<JSON array>'] [--execute] [--allow-cloud] [--threshold <0.5..1>]
+              wordcli choose -s <ID> --goal "Which paragraph should be a heading?"
+              wordcli choose -s <ID> --goal "Format these paragraphs" --steps '["Make paragraph 2 a heading","Align paragraph 4 center"]'
+              wordcli choose -s <ID> --goal "Format these paragraphs" --steps '[{"text":"Format the title","args":{"style":"Heading 1"}},{"text":"Center the summary","args":{"alignment":"center"}}]' --execute
+
+            Cloud processing is denied unless both WORDMCP_DECISIONS=on and --allow-cloud are set.
+            """);
+
+    private static int RunDecisionCommand(string[] args)
+    {
+        if (args.Length == 0 || args.Any(IsHelp))
+        {
+            WriteDecisionHelp();
+            return 0;
+        }
+
+        var command = args[0].ToLowerInvariant();
+        object result;
+        switch (command)
+        {
+            case "status" when args.Length == 1:
+                result = LocalDecisions.LocalDecision.Status();
+                break;
+            case "enable" when args.Length == 1:
+                result = LocalDecisions.LocalDecision.SetEnabled(true);
+                break;
+            case "disable" when args.Length == 1:
+                result = LocalDecisions.LocalDecision.SetEnabled(false);
+                break;
+            case "reset" when args.Length == 1:
+                result = LocalDecisions.LocalDecision.Reset();
+                break;
+            case "set":
+                string? endpoint = null;
+                string? format = null;
+                string? model = null;
+                string? auth = null;
+                string? escalate = null;
+                for (var i = 1; i < args.Length; i++)
+                {
+                    var option = args[i];
+                    var equals = option.IndexOf('=', StringComparison.Ordinal);
+                    var key = equals < 0 ? option : option[..equals];
+                    var value = equals < 0 ? ReadChooseValue(args, ref i, option) : option[(equals + 1)..];
+                    switch (key.ToLowerInvariant())
+                    {
+                        case "--endpoint": endpoint = value; break;
+                        case "--format": format = value; break;
+                        case "--model": model = value; break;
+                        case "--auth": auth = value; break;
+                        case "--escalate": escalate = value; break;
+                        default: throw new CliUsageException($"Unknown decision option '{key}'. Run 'wordcli decision --help' for usage.");
+                    }
+                }
+
+                result = LocalDecisions.LocalDecision.Configure(endpoint, format, model, auth, escalate);
+                break;
+            default:
+                throw new CliUsageException($"Usage: wordcli decision status|enable|disable|reset|set [OPTIONS]");
+        }
+
+        Console.WriteLine(JsonSerializer.Serialize(result, ServiceProtocol.JsonOptions));
+        return 0;
+    }
+
+    private static void WriteDecisionHelp()
+        => Console.WriteLine("""
+            Read or configure the persistent local decision settings. Environment variables override
+            these settings, including WORDMCP_DECISIONS=on|off.
+
+            Usage:
+              wordcli decision status
+              wordcli decision enable
+              wordcli decision disable
+              wordcli decision reset
+              wordcli decision set [--endpoint <url>] [--format systemone|decisions] [--model <id>]
+                                   [--auth gh|none|env:VAR] [--escalate auto|none|<model>]
+            """);
+
+    private static ServiceRequest ToRequest(ParsedAction parsed)
+        => new()
         {
             Command = parsed.Command,
             SessionId = parsed.SessionId,
             Args = parsed.Args,
             Source = "cli"
-        }).ConfigureAwait(false);
+        };
 
-        return WriteResponse(response, parsed.OutputPath);
+    internal static ServiceRequest TranslateNativeRequest(ServiceRequest request)
+    {
+        if (request.Command != ServiceProtocol.CliTool)
+        {
+            return request;
+        }
+
+        var args = JsonSerializer.Deserialize<string[]>(request.Args ?? "null");
+        if (args is not { Length: >= 2 } || args.Any(a => a is null))
+        {
+            throw new ArgumentException("Expected a tool category and action.");
+        }
+
+        try
+        {
+            var category = FindCategory(args[0]);
+            var action = FindAction(category, args[1]);
+            var parsed = CliParser.Parse(category, action, args[2..]);
+            if (parsed.OutputPath is not null)
+            {
+                throw new ArgumentException("Output paths require the managed CLI.");
+            }
+
+            return ToRequest(parsed);
+        }
+        catch (CliUsageException ex)
+        {
+            throw new ArgumentException(ex.Message, ex);
+        }
     }
 
     private static async Task<int> RunSessionCommandAsync(string[] args)
@@ -762,6 +1138,8 @@ internal static class Program
             return 0;
         }
 
+        host.TranslateRequest = TranslateNativeRequest;
+
         using var stopping = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {
@@ -844,6 +1222,8 @@ internal static class Program
             Usage:
               wordcli session open <FILE_PATH>
               wordcli <CATEGORY> <ACTION> --session <ID> [OPTIONS]
+              wordcli choose --session <ID> --goal <TEXT> [--steps '<JSON array>'] [--execute] [--allow-cloud] [--threshold 0.5..1]
+              wordcli decision status|enable|disable|reset|set [OPTIONS]
               wordcli session close <ID> --save
               wordcli batch --input commands.json
               wordcli list-actions [CATEGORY]
@@ -857,6 +1237,8 @@ internal static class Program
               session          create, open, save, close, list, test
               service          start, status, stop
               batch            Execute multiple JSON/NDJSON commands in one launch
+              choose           Suggest targets/actions, optionally executing selected paragraph formatting steps
+              decision         Inspect or configure the persistent local decision settings
               list-actions     Print available commands and actions as JSON
               schema           Print JSON parameter schemas for categories/actions
 
