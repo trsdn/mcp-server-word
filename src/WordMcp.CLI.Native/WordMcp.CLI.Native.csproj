@@ -9,6 +9,8 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\WordMcp.CLI\CliArguments.cs" Link="CliArguments.cs" />
+    <Compile Include="..\WordMcp.CLI\BatchRunner.cs" Link="BatchRunner.cs" />
     <Compile Include="..\WordMcp.Service\ServiceConnection.cs" Link="ServiceConnection.cs" />
     <Compile Include="..\WordMcp.Service\ServiceProtocol.cs" Link="ServiceProtocol.cs" />
     <Compile Include="..\WordMcp.Service\ServiceSecurity.cs" Link="ServiceSecurity.cs" />

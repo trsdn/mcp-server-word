@@ -24,6 +24,7 @@ public sealed class ServiceHost : IDisposable
     private int _disposed;
 
     internal Func<ServiceRequest, ServiceRequest>? TranslateRequest { get; set; }
+    internal Func<string, ServiceResponse>? PrepareBatch { get; set; }
 
     private ServiceHost(WordMcpService service, string pipeName, Mutex? singleInstance, ILogger? logger)
     {
@@ -246,9 +247,15 @@ public sealed class ServiceHost : IDisposable
                     return ServiceResponse.Ok(ServiceProtocol.CliTool);
                 }
 
-                if (request.Command == ServiceProtocol.CliDecisionEnvironment)
+                if (request.Command == ServiceProtocol.CliDecisionEnvironment
+                    || (request.Command == ServiceProtocol.CliBatchEnvironment && PrepareBatch is not null))
                 {
                     return ServiceResponse.Ok(DecisionEnvironment.Fingerprint());
+                }
+
+                if (request.Command == ServiceProtocol.CliBatchPrepare && PrepareBatch is not null)
+                {
+                    return PrepareBatch(request.Args ?? string.Empty);
                 }
 
                 request = TranslateRequest(request);

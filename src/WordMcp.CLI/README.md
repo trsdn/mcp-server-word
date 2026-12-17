@@ -176,12 +176,53 @@ Use the local installer from the repository root to package/install the managed 
 The optional native publish targets .NET 10 and requires its SDK and the Windows C++ build tools;
 the managed tools use the repository-pinned .NET 9 SDK.
 
-Keep both executables together. With a running CLI service, `wordcli-fast session list`
-and ordinary tool calls such as `wordcli-fast document get-info -s <ID>` use the pipe
-directly. Tool arguments are parsed by the managed CLI service after a compatibility check.
+Keep both executables together. With a running CLI service, `wordcli-fast` sends `session`
+(`file`) `open`, `create`, `close` and `list` directly over the pipe. These use the same
+options and absolute document paths as `wordcli`. Ordinary tool calls such as
+`wordcli-fast document get-info -s <ID>` are parsed by the managed service after a compatibility check.
 `choose`, `run`, `verify`, and `decision status` are also forwarded natively with identical JSON
 output when the service sees the same decision environment variables and settings path; otherwise,
 and for `--steps-json`, they use the managed executable.
-Help, discovery, batch, file output, other decision and session commands, and cold starts use the
-adjacent managed executable. There is no automatic replay after sending a tool request.
+
+`wordcli-fast batch` accepts the same NDJSON or JSON array on stdin or via `--input` / `-i`.
+The launcher checks batch support and the decision environment **before reading input**.
+A cold service, older service or mismatched settings cause a handoff to `wordcli` with stdin
+intact. Otherwise, the launcher reads input paths relative to the caller. The managed daemon
+checks the entire batch (including decision overrides and `allowCloud` consent) and maps
+argument names before any step runs. Preflight and sequential command replies share one
+connection. `-s`, automatic session capture, `--stop-on-error`, per-step JSON and exit codes
+work as in `wordcli batch`. A lost reply stops execution; no command is automatically replayed.
+
+```powershell
+wordcli-fast batch --input .\commands.ndjson --stop-on-error
+Get-Content .\commands.ndjson -Raw | wordcli-fast batch -s <ID>
+```
+
+Help, discovery, file output (`-o` / `--output`), other decision and session commands, and cold starts use the
+adjacent managed executable.
 Set `WORDMCP_CLI_TRACE=1` for route diagnostics on stderr; use `wordcli` to bypass the launcher.
+
+### Headless batch measurement
+
+Windows x64 Release builds, managed .NET 9 vs .NET 10 NativeAOT, with a private fake pipe
+server using the real managed preflight. The five stdin steps were `file.create`,
+`paragraph.add`, `text.replace`, `document.get-info` and `session.close`. The test verifies
+matching exit codes, stdout and all five service requests, including the captured session ID.
+Times measure process launch through exit, including input, preflight and replies, **not**
+Word, desktop or model work. After one excluded warm-up pair, launch order alternated
+over 24 pairs. These local figures are not performance guarantees.
+
+| Launcher | Median | p95 (nearest rank) |
+| --- | ---: | ---: |
+| `wordcli` | 320.17 ms | 370.01 ms |
+| `wordcli-fast` | 88.53 ms | 116.99 ms |
+
+To run the native routing, fallback and parity tests without installing tools, from the
+repository root with both projects already restored:
+
+```powershell
+Push-Location src\WordMcp.CLI.Native
+dotnet publish -c Release -r win-x64 --no-restore -o ..\..\tests\WordMcp.CLI.Tests\bin\Release\net9.0-windows
+Pop-Location
+dotnet test tests\WordMcp.CLI.Tests\WordMcp.CLI.Tests.csproj -c Release --no-restore --filter 'FullyQualifiedName~NativeTransportTests' --logger 'console;verbosity=detailed'
+```

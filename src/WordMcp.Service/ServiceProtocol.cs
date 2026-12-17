@@ -21,6 +21,8 @@ public static class ServiceProtocol
     internal const string CliTool = "cli.tool.v1";
     internal const string CliDecision = "cli.decision.v1";
     internal const string CliDecisionEnvironment = "cli.decision-environment";
+    internal const string CliBatchEnvironment = "cli.batch-environment.v1";
+    internal const string CliBatchPrepare = "cli.batch-prepare.v1";
 
     /// <summary>
     /// Gets the serializer options used for every message on the wire.

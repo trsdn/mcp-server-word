@@ -4,26 +4,14 @@ using WordMcp.Service;
 
 namespace WordMcp.CLI;
 
-internal static class BatchRunner
+internal static partial class BatchRunner
 {
-    private static readonly JsonSerializerOptions BatchJsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-    };
+    internal sealed record Options(string? InputFile, string? DefaultSessionId, string? PipeName, bool StopOnError);
 
-    public static async Task<int> RunAsync(
-        string[] args,
-        IReadOnlyList<CliCategory> categories,
-        Func<string, bool> isHelp)
-    {
-        if (args.Any(isHelp))
-        {
-            WriteHelp();
-            return 0;
-        }
+    internal sealed record BatchStep([property: JsonRequired] string Command, string? SessionId, string? Args);
 
+    internal static Options ParseOptions(string[] args)
+    {
         string? inputFile = null;
         string? defaultSessionId = null;
         string? pipeName = null;
@@ -34,7 +22,7 @@ internal static class BatchRunner
             var token = args[i];
             if (token is "--input" or "-i")
             {
-                inputFile = ReadOptionValue(args, ref i, token);
+                inputFile = CliArguments.ReadNextValue(args, ref i, token);
             }
             else if (token.StartsWith("--input=", StringComparison.OrdinalIgnoreCase))
             {
@@ -42,7 +30,7 @@ internal static class BatchRunner
             }
             else if (token is "--session" or "-s")
             {
-                defaultSessionId = ReadOptionValue(args, ref i, token);
+                defaultSessionId = CliArguments.ReadNextValue(args, ref i, token);
             }
             else if (token.StartsWith("--session=", StringComparison.OrdinalIgnoreCase))
             {
@@ -50,7 +38,7 @@ internal static class BatchRunner
             }
             else if (token is "--pipe-name" or "--pipe")
             {
-                pipeName = ReadOptionValue(args, ref i, token);
+                pipeName = CliArguments.ReadNextValue(args, ref i, token);
             }
             else if (token.StartsWith("--pipe-name=", StringComparison.OrdinalIgnoreCase)
                      || token.StartsWith("--pipe=", StringComparison.OrdinalIgnoreCase))
@@ -59,15 +47,7 @@ internal static class BatchRunner
             }
             else if (token.Equals("--stop-on-error", StringComparison.OrdinalIgnoreCase))
             {
-                if (i + 1 < args.Length && bool.TryParse(args[i + 1], out var flag))
-                {
-                    stopOnError = flag;
-                    i++;
-                }
-                else
-                {
-                    stopOnError = true;
-                }
+                stopOnError = CliArguments.ReadFlag(args, ref i);
             }
             else if (token.StartsWith("--stop-on-error=", StringComparison.OrdinalIgnoreCase))
             {
@@ -84,36 +64,16 @@ internal static class BatchRunner
             }
         }
 
-        var content = await ReadInputAsync(inputFile).ConfigureAwait(false);
-        var entries = ParseCommands(content);
-        if (entries.Count == 0)
-        {
-            throw new CliUsageException("No commands provided to 'wordcli batch'.");
-        }
+        return new Options(inputFile, defaultSessionId, pipeName, stopOnError);
+    }
 
-        for (var i = 0; i < entries.Count; i++)
-        {
-            if (string.IsNullOrWhiteSpace(entries[i].Command))
-            {
-                throw new CliUsageException($"Batch entry at index {i} is missing 'command'.");
-            }
-            if (entries[i].Command is "decision.choose" or "decision.run" or "decision.verify")
-            {
-                var options = entries[i].Args is { ValueKind: JsonValueKind.Object } value ? value : default;
-                using (LocalDecisions.LocalDecision.Override(
-                    ReadDecisionString(options, "model"),
-                    ReadDecisionString(options, "account"),
-                    ReadDecisionString(options, "escalate")))
-                {
-                    LocalDecisions.LocalDecision.EnsureEnabled(options.ValueKind == JsonValueKind.Object
-                        && options.TryGetProperty("allowCloud", out var consent) && consent.ValueKind == JsonValueKind.True);
-                }
-            }
-        }
-
-        using var connection = await new CliServiceClient(pipeName).ConnectBatchAsync().ConfigureAwait(false);
-        var requestTimeout = new ServiceClientOptions().RequestTimeout;
-        var activeSession = defaultSessionId;
+    internal static async Task<int> ExecuteAsync(
+        ServiceConnection connection,
+        Options options,
+        IReadOnlyList<BatchStep> entries,
+        TimeSpan requestTimeout)
+    {
+        var activeSession = options.DefaultSessionId;
         var hasErrors = false;
 
         for (var i = 0; i < entries.Count; i++)
@@ -121,7 +81,6 @@ internal static class BatchRunner
             var entry = entries[i];
             var command = NormalizeCommandName(entry.Command);
             var sessionId = entry.SessionId ?? activeSession;
-            var normalizedArgs = NormalizeArgs(command, entry.Args, categories);
 
             using var timeout = new CancellationTokenSource(requestTimeout);
             ServiceResponse response;
@@ -131,7 +90,7 @@ internal static class BatchRunner
                 {
                     Command = command,
                     SessionId = sessionId,
-                    Args = normalizedArgs,
+                    Args = entry.Args,
                     Source = "cli-batch"
                 }, timeout.Token).ConfigureAwait(false);
             }
@@ -165,12 +124,12 @@ internal static class BatchRunner
                 ErrorType = response.ErrorType
             };
 
-            Console.WriteLine(JsonSerializer.Serialize(line, BatchJsonOptions));
+            Console.WriteLine(JsonSerializer.Serialize(line, CliJson.Default.BatchResult));
 
             if (!response.Success)
             {
                 hasErrors = true;
-                if (stopOnError || connection.IsBroken)
+                if (options.StopOnError || connection.IsBroken)
                 {
                     break;
                 }
@@ -180,93 +139,12 @@ internal static class BatchRunner
         return hasErrors ? 1 : 0;
     }
 
-    internal static IReadOnlyList<BatchEntry> ParseCommands(string content)
-    {
-        var trimmed = content.Trim();
-        if (trimmed.Length == 0)
-        {
-            return [];
-        }
-
-        try
-        {
-            if (trimmed[0] == '[')
-            {
-                return JsonSerializer.Deserialize<List<BatchEntry>>(trimmed, BatchJsonOptions) ?? [];
-            }
-
-            var entries = new List<BatchEntry>();
-            foreach (var rawLine in trimmed.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            {
-                var line = rawLine.Trim();
-                if (line.Length == 0)
-                {
-                    continue;
-                }
-
-                var entry = JsonSerializer.Deserialize<BatchEntry>(line, BatchJsonOptions);
-                if (entry is not null)
-                {
-                    entries.Add(entry);
-                }
-            }
-
-            return entries;
-        }
-        catch (JsonException ex)
-        {
-            throw new CliUsageException($"Invalid batch JSON: {ex.Message}", ex);
-        }
-    }
-
     internal static string NormalizeCommandName(string command)
         => command.StartsWith("file.", StringComparison.OrdinalIgnoreCase)
             ? "session." + command[5..]
             : command;
 
-    internal static string? NormalizeArgs(
-        string command,
-        JsonElement? args,
-        IReadOnlyList<CliCategory> categories)
-    {
-        if (args is null || args.Value.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null)
-        {
-            return null;
-        }
-
-        if (args.Value.ValueKind != JsonValueKind.Object)
-        {
-            return args.Value.GetRawText();
-        }
-
-        var dot = command.IndexOf('.', StringComparison.Ordinal);
-        if (dot <= 0)
-        {
-            return args.Value.GetRawText();
-        }
-
-        var categoryName = command[..dot];
-        var actionName = command[(dot + 1)..];
-        var category = categories.FirstOrDefault(c =>
-            c.Name.Equals(categoryName, StringComparison.OrdinalIgnoreCase));
-        var action = category?.FindAction(actionName);
-        if (action is null)
-        {
-            return args.Value.GetRawText();
-        }
-
-        var mapped = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
-        foreach (var property in args.Value.EnumerateObject())
-        {
-            var parameter = action.FindParameterByAnyName(property.Name);
-            var key = parameter?.WireName ?? property.Name;
-            mapped[key] = property.Value;
-        }
-
-        return JsonSerializer.Serialize(mapped, BatchJsonOptions);
-    }
-
-    private static async Task<string> ReadInputAsync(string? inputFile)
+    internal static async Task<string> ReadInputAsync(string? inputFile)
     {
         if (string.IsNullOrWhiteSpace(inputFile) || inputFile == "-")
         {
@@ -286,17 +164,6 @@ internal static class BatchRunner
         }
 
         return await File.ReadAllTextAsync(fullPath).ConfigureAwait(false);
-    }
-
-    private static string ReadOptionValue(string[] args, ref int index, string option)
-    {
-        if (index + 1 >= args.Length)
-        {
-            throw new CliUsageException($"Option '{option}' requires a value.");
-        }
-
-        index++;
-        return args[index];
     }
 
     private static string? TryExtractSessionId(string? json)
@@ -319,13 +186,6 @@ internal static class BatchRunner
             return null;
         }
     }
-
-    private static string? ReadDecisionString(JsonElement options, string name)
-        => options.ValueKind == JsonValueKind.Object
-            && options.TryGetProperty(name, out var value)
-            && value.ValueKind == JsonValueKind.String
-                ? value.GetString()
-                : null;
 
     private static JsonElement? TryCloneJson(string? json)
     {
@@ -365,19 +225,7 @@ internal static class BatchRunner
               '@ | wordcli batch --stop-on-error
             """);
 
-    internal sealed class BatchEntry
-    {
-        [JsonPropertyName("command")]
-        public string Command { get; init; } = string.Empty;
-
-        [JsonPropertyName("sessionId")]
-        public string? SessionId { get; init; }
-
-        [JsonPropertyName("args")]
-        public JsonElement? Args { get; init; }
-    }
-
-    private sealed class BatchResult
+    internal sealed class BatchResult
     {
         [JsonPropertyName("index")]
         public int Index { get; init; }

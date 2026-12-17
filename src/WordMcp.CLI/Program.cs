@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using WordMcp.Service;
+using static WordMcp.CLI.CliArguments;
 
 namespace WordMcp.CLI;
 
@@ -58,7 +59,7 @@ internal static class Program
                 "schema" => RunSchema(filteredArgs.Skip(1).ToArray()),
                 "batch" => await BatchRunner.RunAsync(
                     filteredArgs.Skip(1).ToArray(),
-                    CliCatalog.Load(),
+                    ToolCatalog.Value,
                     IsHelp).ConfigureAwait(false),
                 _ => await RunToolCommandAsync(filteredArgs).ConfigureAwait(false)
             };
@@ -1120,85 +1121,7 @@ internal static class Program
             return 0;
         }
 
-        string? filePath = null;
-        var visible = false;
-        int? timeoutSeconds = null;
-
-        for (var i = 0; i < args.Length; i++)
-        {
-            var token = args[i];
-            if (token is "--file" or "-f")
-            {
-                filePath = ReadNextValue(args, ref i, token);
-            }
-            else if (token.StartsWith("--file=", StringComparison.OrdinalIgnoreCase))
-            {
-                filePath = token[(token.IndexOf('=', StringComparison.Ordinal) + 1)..];
-            }
-            else if (token is "--visible" or "--show")
-            {
-                if (i + 1 < args.Length && bool.TryParse(args[i + 1], out var flag))
-                {
-                    visible = flag;
-                    i++;
-                }
-                else
-                {
-                    visible = true;
-                }
-            }
-            else if (token.StartsWith("--visible=", StringComparison.OrdinalIgnoreCase)
-                     || token.StartsWith("--show=", StringComparison.OrdinalIgnoreCase))
-            {
-                var raw = token[(token.IndexOf('=', StringComparison.Ordinal) + 1)..];
-                if (!bool.TryParse(raw, out visible))
-                {
-                    throw new CliUsageException($"'{raw}' is not a boolean.");
-                }
-            }
-            else if (token is "--timeout-seconds" or "--timeout")
-            {
-                var raw = ReadNextValue(args, ref i, token);
-                if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var timeout)
-                    || timeout <= 0)
-                {
-                    throw new CliUsageException($"'{raw}' is not a positive timeout in seconds.");
-                }
-
-                timeoutSeconds = timeout;
-            }
-            else if (token.StartsWith("--timeout-seconds=", StringComparison.OrdinalIgnoreCase)
-                     || token.StartsWith("--timeout=", StringComparison.OrdinalIgnoreCase))
-            {
-                var raw = token[(token.IndexOf('=', StringComparison.Ordinal) + 1)..];
-                if (!int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var timeout)
-                    || timeout <= 0)
-                {
-                    throw new CliUsageException($"'{raw}' is not a positive timeout in seconds.");
-                }
-
-                timeoutSeconds = timeout;
-            }
-            else if (!token.StartsWith('-') && filePath is null)
-            {
-                filePath = token;
-            }
-            else
-            {
-                throw new CliUsageException($"Unknown option '{token}'.");
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(filePath))
-        {
-            throw new CliUsageException($"session {command} requires a file path.");
-        }
-
-        return await SendSimpleAsync(
-            $"session.{command}",
-            null,
-            JsonSerializer.Serialize(new { filePath, visible, timeoutSeconds }, ServiceJson.Options))
-            .ConfigureAwait(false);
+        return WriteResponse(await new CliServiceClient().SendAsync(OpenSession(command, args)).ConfigureAwait(false));
     }
 
     private static async Task<int> CloseSessionAsync(string[] args)
@@ -1213,59 +1136,7 @@ internal static class Program
             return 0;
         }
 
-        string? sessionId = null;
-        var save = false;
-
-        for (var i = 0; i < args.Length; i++)
-        {
-            var token = args[i];
-            if (token is "--session" or "-s")
-            {
-                sessionId = ReadNextValue(args, ref i, token);
-            }
-            else if (token.StartsWith("--session=", StringComparison.OrdinalIgnoreCase))
-            {
-                sessionId = token[(token.IndexOf('=', StringComparison.Ordinal) + 1)..];
-            }
-            else if (token.Equals("--save", StringComparison.OrdinalIgnoreCase))
-            {
-                if (i + 1 < args.Length && bool.TryParse(args[i + 1], out var flag))
-                {
-                    save = flag;
-                    i++;
-                }
-                else
-                {
-                    save = true;
-                }
-            }
-            else if (token.StartsWith("--save=", StringComparison.OrdinalIgnoreCase))
-            {
-                var raw = token[(token.IndexOf('=', StringComparison.Ordinal) + 1)..];
-                if (!bool.TryParse(raw, out save))
-                {
-                    throw new CliUsageException($"'{raw}' is not a boolean for --save.");
-                }
-            }
-            else if (!token.StartsWith('-') && sessionId is null)
-            {
-                sessionId = token;
-            }
-            else
-            {
-                throw new CliUsageException($"Unknown option '{token}'.");
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(sessionId))
-        {
-            throw new CliUsageException("session close requires a session id.");
-        }
-
-        return await SendSimpleAsync(
-            "session.close",
-            sessionId,
-            JsonSerializer.Serialize(new { save }, ServiceJson.Options)).ConfigureAwait(false);
+        return WriteResponse(await new CliServiceClient().SendAsync(CloseSession(args)).ConfigureAwait(false));
     }
 
     private static async Task<int> SaveSessionAsync(string[] args)
@@ -1373,17 +1244,6 @@ internal static class Program
         }).ConfigureAwait(false);
 
         return WriteResponse(response);
-    }
-
-    private static string ReadNextValue(string[] args, ref int index, string option)
-    {
-        if (index + 1 >= args.Length)
-        {
-            throw new CliUsageException($"Option '{option}' requires a value.");
-        }
-
-        index++;
-        return args[index];
     }
 
     private static Task<int> SendSimpleAsync(string command, string? sessionId, string? args)
@@ -1545,6 +1405,7 @@ internal static class Program
         }
 
         host.TranslateRequest = TranslateNativeRequest;
+        host.PrepareBatch = content => BatchRunner.PrepareNativeBatch(content, ToolCatalog.Value);
 
         using var stopping = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
