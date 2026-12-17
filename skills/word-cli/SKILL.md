@@ -22,6 +22,9 @@ every step of `choose --execute`, needs `args` with the value to apply; steps wi
 any model call. Use `wordcli -q verify -s <id> --expect "<text>"`
 to confirm the result. `--model ms11|luna|<id>`, `--account <gh login>` and `--escalate` override the
 saved settings for one call; results include `timingsMs`.
+Use `run --allowed '[{"label":"Fill total","action":"table.set-cell","args":{"index":1,"row":2,"column":1,"text":"42"}}]'`
+instead of steps for 1-20 explicitly approved operations. Only the goal, public labels and action names go
+to the model. It can reorder or skip operations, never change their local arguments. Inspect executed steps.
 
 Enable the local decision source once with `wordcli decision enable`; use
 `wordcli decision status` to inspect it and `wordcli decision disable` to turn it off.

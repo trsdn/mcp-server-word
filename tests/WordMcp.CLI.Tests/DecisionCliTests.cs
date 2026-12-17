@@ -55,6 +55,21 @@ public sealed class DecisionCliTests
     }
 
     [Fact]
+    public void AllowedOperationsUseAnExclusiveRunModeOnBothClients()
+    {
+        using var environment = LoopbackDecisions();
+        const string approved = """[{"label":"Read title","action":"shape.read","args":{"name":"Title"}}]""";
+        string[] args = ["-s", "s1", "--goal", "Review", "--allowed", approved];
+        var request = Program.BuildRunRequest(args, TextReader.Null);
+        Assert.Equal(request.Args, TranslateDecision(["run", .. args]).Args);
+        using var data = JsonDocument.Parse(request.Args!);
+        Assert.False(data.RootElement.TryGetProperty("steps", out _));
+        Assert.Equal(approved, data.RootElement.GetProperty("allowed").GetRawText());
+        Assert.Throws<CliUsageException>(() =>
+            Program.BuildRunRequest([.. args, "--steps", """["do something else"]"""], TextReader.Null));
+    }
+
+    [Fact]
     public void RunRequestCombinesStepsAndStepsJson()
     {
         using var environment = LoopbackDecisions();

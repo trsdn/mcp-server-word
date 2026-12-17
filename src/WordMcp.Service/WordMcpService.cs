@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using WordMcp.ComInterop;
 using WordMcp.ComInterop.Session;
 using WordMcp.Core.Commands.Paragraph;
+using WordMcp.Core.Commands.Shape;
 using WordMcp.Core.Models;
 using WordMcp.Service.Generated;
 using LocalDecisions;
@@ -309,9 +310,17 @@ public sealed class WordMcpService : IDisposable
     private async Task<ServiceResponse> RunDecisionAsync(ServiceRequest request, CancellationToken cancellationToken)
     {
         var args = ReadDecisionArgs(request);
-        var steps = ParseDecisionSteps(request.Args, LocalDecision.MaxRunSteps)
-            ?? throw new ArgumentException($"steps must contain 1-{LocalDecision.MaxRunSteps} strings or objects.");
-        RequireDecisionStepArgs(steps);
+        var steps = ParseDecisionSteps(request.Args, LocalDecision.MaxRunSteps);
+        if (args.Allowed is null)
+        {
+            if (steps is null)
+                throw new ArgumentException($"steps must contain 1-{LocalDecision.MaxRunSteps} strings or objects.");
+            RequireDecisionStepArgs(steps);
+        }
+        else if (steps is not null)
+        {
+            throw new ArgumentException("Use allowed instead of steps, not both.");
+        }
         ArgumentException.ThrowIfNullOrWhiteSpace(args.Goal);
         ValidateDecisionThreshold(args.Threshold);
 
@@ -319,9 +328,31 @@ public sealed class WordMcpService : IDisposable
         LocalDecision.EnsureEnabled(args.AllowCloud, prefetch: true);
 
         var sessionId = request.SessionId;
+        if (args.Allowed is { } allowed)
+        {
+            var batch = GetBatch(sessionId);
+            return ServiceResponse.Ok(await LocalDecision.RunAllowedAsync(args.Goal, allowed.GetRawText(),
+                ValidateAllowed, (operation, token) =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (operation.Action == "shape.read")
+                    {
+                        var name = operation.Args.GetProperty("name").GetString();
+                        var shape = new ShapeCommands().List(batch).Shapes
+                            .SingleOrDefault(s => string.Equals(s.Name, name, StringComparison.Ordinal))
+                            ?? throw new StaleTargetException("The approved shape no longer exists.");
+                        return Task.FromResult<object?>(shape);
+                    }
+                    if (!GeneratedToolDispatch.TryInvoke(operation.Action, () => batch, operation.Args, out var value))
+                        throw new InvalidOperationException($"Unknown Word action '{operation.Action}'.");
+                    if (value is ResultBase { Success: false } failure)
+                        throw new InvalidOperationException(failure.Message ?? $"Word action '{operation.Action}' failed.");
+                    return Task.FromResult(value);
+                }, args.AllowCloud, args.Threshold, cancellationToken).ConfigureAwait(false));
+        }
         var result = await RunParagraphStepsAsync(
             args.Goal,
-            steps,
+            steps!,
             () => new ParagraphCommands().List(GetBatch(sessionId), take: MaxDecisionParagraphs + 1),
             InvokeTool,
             sessionId,
@@ -329,6 +360,46 @@ public sealed class WordMcpService : IDisposable
             args.Threshold,
             cancellationToken).ConfigureAwait(false);
         return ServiceResponse.Ok(result);
+    }
+
+    internal static void ValidateAllowed(AllowedAction operation)
+    {
+        switch (operation.Action)
+        {
+            case "table.read":
+                operation.RequireArguments("index");
+                break;
+            case "table.set-cell":
+                operation.RequireArguments("index", "row", "column", "text");
+                break;
+            case "table.set-style":
+                operation.RequireArguments("index", "style");
+                break;
+            case "content-control.set-text":
+                operation.RequireArguments("id", "text");
+                break;
+            case "bookmark.get-text":
+            case "shape.read":
+                operation.RequireArguments("name");
+                break;
+            default:
+                throw new ArgumentException($"Unsupported allowed Word action '{operation.Action}'.");
+        }
+
+        foreach (var argument in operation.Args.EnumerateObject())
+        {
+            if (argument.Name is "index" or "row" or "column")
+            {
+                if (argument.Value.ValueKind != JsonValueKind.Number || !argument.Value.TryGetInt32(out var n) || n < 1)
+                    throw new ArgumentException($"{argument.Name} must be a positive integer.");
+            }
+            else if (argument.Value.ValueKind != JsonValueKind.String ||
+                argument.Value.GetString()!.Contains('\0') ||
+                (argument.Name != "text" && string.IsNullOrWhiteSpace(argument.Value.GetString())))
+            {
+                throw new ArgumentException($"Invalid {operation.Action} argument '{argument.Name}'.");
+            }
+        }
     }
 
     private async Task<ServiceResponse> VerifyDecisionAsync(ServiceRequest request, CancellationToken cancellationToken)
@@ -1160,6 +1231,8 @@ public sealed class WordMcpService : IDisposable
 
     private sealed class DecisionArgs
     {
+        public JsonElement? Allowed { get; init; }
+
         public string Goal { get; init; } = string.Empty;
 
         public bool AllowCloud { get; init; }

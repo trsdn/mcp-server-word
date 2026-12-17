@@ -151,6 +151,8 @@ public class WordToolContractTests
             foreach (var json in new[]
             {
                 WordDecisionTool.Run("format the title", "word-test-session", [stepDocument.RootElement.Clone()]),
+                WordDecisionTool.Run("Read the summary", "word-test-session", allowed:
+                    [JsonSerializer.SerializeToElement(new { label = "Summary", action = "table.read", args = new { index = 1 } })]),
                 WordDecisionTool.Verify("The title is a heading", "word-test-session")
             })
             {

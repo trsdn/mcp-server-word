@@ -12,6 +12,103 @@ public sealed class LocalDecisionRunTests
 {
     private static readonly string[] Actions = ["sheet.rename", "sheet.delete"];
 
+    private const string Allowed = """
+        [
+          {"label":"Set the total","action":"table.set-cell","args":{"index":1,"row":2,"column":1,"text":"private-value"}},
+          {"label":"Read the introduction","action":"bookmark.get-text","args":{"name":"private-bookmark"}}
+        ]
+        """;
+
+    [Fact]
+    public async Task AllowedRunOrdersWholeOperationsAndSharesNoSelectorsValuesOrResults()
+    {
+        using var server = new FixtureServer(
+            """{"answers":{"q0":{"choice":"c1","confidence":0.95,"args":{"name":"other"}}}}""",
+            """{"answers":{"q0":{"choice":"c0","confidence":0.99}}}""");
+        var dispatched = new List<AllowedAction>();
+        var result = await LocalDecision.RunAllowedAsync("Read the introduction before updating the total", Allowed,
+            WordMcpService.ValidateAllowed, (operation, _) =>
+            {
+                dispatched.Add(operation);
+                return Task.FromResult<object?>("private-result");
+            });
+
+        Assert.Equal("completed", result.Outcome);
+        Assert.Equal(2, result.CompletedSteps);
+        Assert.Equal(["bookmark.get-text", "table.set-cell"], dispatched.Select(a => a.Action));
+        Assert.Equal("private-bookmark", dispatched[0].Args.GetProperty("name").GetString());
+        Assert.Equal("private-value", dispatched[1].Args.GetProperty("text").GetString());
+        Assert.All(server.Requests, body => Assert.DoesNotContain("private-", body, StringComparison.Ordinal));
+        using var second = JsonDocument.Parse(server.Requests[1]);
+        var options = second.RootElement.GetProperty("questions").GetProperty("q0").GetProperty("criteria");
+        Assert.False(options.TryGetProperty("c1", out _));
+        Assert.Contains("Read the introduction", second.RootElement.GetProperty("state").GetString(), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("c2", 0.99)]
+    [InlineData("c0", 0.30)]
+    public async Task AllowedRunCannotFinishOrActOnAnUncertainFirstChoice(string choice, double confidence)
+    {
+        using var server = new FixtureServer(
+            JsonSerializer.Serialize(new { answers = new { q0 = new { choice, confidence } } }));
+        var result = await LocalDecision.RunAllowedAsync("Set the total", Allowed, WordMcpService.ValidateAllowed,
+            (_, _) => throw new InvalidOperationException("Unexpected execution"));
+        Assert.Equal("abstained", result.Outcome);
+        Assert.Equal(0, result.CompletedSteps);
+    }
+
+    [Fact]
+    public async Task AllowedRunRetainsCompletedWorkWhenTheNextObjectDisappears()
+    {
+        using var server = new FixtureServer(
+            """{"answers":{"q0":{"choice":"c0","confidence":0.95}}}""",
+            """{"answers":{"q0":{"choice":"c1","confidence":0.99}}}""");
+        var result = await LocalDecision.RunAllowedAsync("Set the total then read", Allowed, WordMcpService.ValidateAllowed,
+            (operation, _) => operation.Action == "table.set-cell"
+                ? Task.FromResult<object?>("saved")
+                : throw new KeyNotFoundException("Bookmark gone"));
+        Assert.Equal("stale", result.Outcome);
+        Assert.Equal(1, result.CompletedSteps);
+        Assert.Equal("saved", result.Steps[0].Result);
+        Assert.Equal("Bookmark gone", result.Steps[1].Error);
+    }
+
+    [Theory]
+    [InlineData("c0", "abstained")]
+    [InlineData("c2", "completed")]
+    [InlineData("c999", "abstained")]
+    [InlineData("none", "abstained")]
+    public async Task AllowedRunCannotReuseOrInventAChoice(string next, string expected)
+    {
+        using var server = new FixtureServer(
+            """{"answers":{"q0":{"choice":"c0","confidence":0.95}}}""",
+            JsonSerializer.Serialize(new { answers = new { q0 = new { choice = next, confidence = 0.95 } } }));
+        var calls = 0;
+        var result = await LocalDecision.RunAllowedAsync("Set the total", Allowed, WordMcpService.ValidateAllowed,
+            (_, _) => Task.FromResult<object?>(++calls));
+        Assert.Equal(expected, result.Outcome);
+        Assert.Equal(1, calls);
+        Assert.Equal(1, result.CompletedSteps);
+    }
+
+    [Theory]
+    [InlineData("""{"label":"Extra","action":"session.close","args":{}}""")]
+    [InlineData("""{"label":"Extra","action":"content-control.set-text","args":{"tag":"all","text":"x"}}""")]
+    [InlineData("""{"label":"Extra","action":"shape.read","args":{"name":"Title","session":"other"}}""")]
+    [InlineData("""{"label":"Extra","action":"table.read","args":{"index":0}}""")]
+    [InlineData("""{"label":"Extra","action":"table.read","args":{"index":1,"index":2}}""")]
+    [InlineData("""{"label":"set the TOTAL","action":"table.read","args":{"index":1}}""")]
+    [InlineData("""{"label":"Extra","action":"bookmark.get-text","args":{"name":"private-bookmark"}}""")]
+    public async Task AllowedRunPreflightsTheEntireListBeforeInference(string invalid)
+    {
+        using var server = new FixtureServer();
+        await Assert.ThrowsAsync<ArgumentException>(() => LocalDecision.RunAllowedAsync("Fill in the form",
+            Allowed.TrimEnd()[..^1] + "," + invalid + "]", WordMcpService.ValidateAllowed,
+            (_, _) => throw new InvalidOperationException("Unexpected execution")));
+        Assert.Empty(server.Requests);
+    }
+
     [Fact]
     public async Task RunResolvesEachStepAgainstTheStateTheStepBeforeLeft()
     {

@@ -265,6 +265,7 @@ internal static class Program
         ArgumentNullException.ThrowIfNull(stdin);
         var options = new DecisionCommandOptions();
         string? goal = null;
+        JsonElement[]? allowed = null;
         var steps = new List<JsonElement>();
 
         for (var i = 0; i < args.Length; i++)
@@ -288,6 +289,19 @@ internal static class Program
                 steps.AddRange(ParseDecisionStepsJson(
                     ReadStepsJson(value, stdin), LocalDecisions.LocalDecision.MaxRunSteps, "--steps-json"));
             }
+            else if (TryReadOptionValue(args, ref i, "--allowed", out value))
+            {
+                if (allowed is not null) throw new CliUsageException("Use --allowed only once.");
+                try
+                {
+                    allowed = JsonSerializer.Deserialize<JsonElement[]>(value)
+                        ?? throw new CliUsageException("--allowed must be a JSON array.");
+                }
+                catch (JsonException ex)
+                {
+                    throw new CliUsageException("--allowed must be a JSON array.", ex);
+                }
+            }
             else
             {
                 throw new CliUsageException($"Unknown run option '{token}'. Run 'wordcli run --help' for usage.");
@@ -300,7 +314,14 @@ internal static class Program
             throw new CliUsageException("A goal is required. Use --goal <TEXT>.");
         }
 
-        if (steps.Count < 1 || steps.Count > LocalDecisions.LocalDecision.MaxRunSteps)
+        if (allowed is not null)
+        {
+            if (steps.Count != 0)
+                throw new CliUsageException("--allowed cannot be combined with --steps or --steps-json.");
+            if (allowed.Length is < 1 or > LocalDecisions.LocalDecision.MaxRunSteps)
+                throw new CliUsageException("--allowed requires 1-20 approved operations.");
+        }
+        else if (steps.Count < 1 || steps.Count > LocalDecisions.LocalDecision.MaxRunSteps)
         {
             throw new CliUsageException(
                 $"run needs 1-{LocalDecisions.LocalDecision.MaxRunSteps} steps. Use --steps '<JSON array>' or --steps-json <FILE|->.");
@@ -317,7 +338,8 @@ internal static class Program
                 goal,
                 allowCloud = options.AllowCloud,
                 threshold = options.Threshold,
-                steps,
+                steps = allowed is null ? steps : null,
+                allowed,
                 model = options.Model,
                 account = options.Account,
                 escalate = options.Escalate
@@ -682,13 +704,16 @@ internal static class Program
             failed step. Outcome: completed | abstained | stuck | stale | failed (exit code 0 for every outcome).
 
             Usage:
-              wordcli run --session <ID> --goal <TEXT> (--steps '<JSON array>' | --steps-json <FILE|->)
+              wordcli run --session <ID> --goal <TEXT> (--steps '<JSON array>' | --steps-json <FILE|-> | --allowed '<JSON array>')
                           [--allow-cloud] [--threshold <0.5..1>] [--model <ms11|luna|ID>] [--account <GH_LOGIN>]
                           [--escalate <auto|luna|ms11|none|MODEL>]
               wordcli run -s <ID> --goal "Format the report" --steps '[{"text":"Center the summary","args":{"alignment":"center"}}]'
               wordcli run -s <ID> --goal "Format the report" --steps-json steps.json
               wordcli run -s <ID> --goal "Format the report" --steps-json - < steps.json
+              wordcli run -s <ID> --goal "Fill the summary" --allowed '[{"label":"Set the total","action":"table.set-cell","args":{"index":1,"row":2,"column":3,"text":"42"}}]'
 
+            --allowed lets the model order 1-20 approved operations instead of resolving paragraph steps.
+            Only the goal, labels and action names are shared. Targets, values and results stay local.
             Steps use the choose --steps shape: [{"text":"Make the title a heading","args":{"style":"Heading 1"}}].
             Every step needs args with the value to apply (style, alignment, or paragraph format values);
             steps without args are rejected before any decision call. --steps and --steps-json add up; 1-20 steps.
@@ -1604,7 +1629,7 @@ internal static class Program
               wordcli session open <FILE_PATH>
               wordcli <CATEGORY> <ACTION> --session <ID> [OPTIONS]
               wordcli choose --session <ID> --goal <TEXT> [--steps '<JSON array>'] [--execute] [--allow-cloud] [--threshold 0.5..1]
-              wordcli run --session <ID> --goal <TEXT> (--steps '<JSON array>' | --steps-json <FILE|->) [--allow-cloud]
+              wordcli run --session <ID> --goal <TEXT> (--steps '<JSON array>' | --steps-json <FILE|-> | --allowed '<JSON array>') [--allow-cloud]
               wordcli verify --session <ID> --expect <TEXT> [--allow-cloud] [--threshold 0.5..1]
               wordcli decision status|enable|disable|reset|set [OPTIONS]
               wordcli session close <ID> --save
