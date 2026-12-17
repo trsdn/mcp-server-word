@@ -1,5 +1,9 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using WordMcp.ComInterop;
 using WordMcp.ComInterop.Session;
@@ -28,6 +32,10 @@ public sealed class WordMcpService : IDisposable
     private const int MaxDecisionLabelLength = 256;
     private static readonly string[] ParagraphAlignments = ["left", "center", "right", "justify"];
     private static readonly string[] ParagraphLineSpacingRules = ["single", "1.5", "double", "at-least", "exactly", "multiple"];
+    private static readonly JsonSerializerOptions VerifyStateJson = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     /// <summary>
     /// The idle period used when the caller does not specify one.
@@ -179,6 +187,9 @@ public sealed class WordMcpService : IDisposable
             "session.list" => List(),
             "session.test" => Test(Args(request).FilePath),
             "decision.choose" => await ChooseAsync(request, cancellationToken).ConfigureAwait(false),
+            "decision.run" => await RunDecisionAsync(request, cancellationToken).ConfigureAwait(false),
+            "decision.verify" => await VerifyDecisionAsync(request, cancellationToken).ConfigureAwait(false),
+            "decision.status" => ServiceResponse.Ok(LocalDecision.Status()),
             _ => InvokeTool(request)
         };
 
@@ -208,32 +219,32 @@ public sealed class WordMcpService : IDisposable
 
     private async Task<ServiceResponse> ChooseAsync(ServiceRequest request, CancellationToken cancellationToken)
     {
-        var args = request.Args is null
-            ? new DecisionArgs()
-            : ServiceProtocol.Deserialize<DecisionArgs>(request.Args) ?? new DecisionArgs();
-        var steps = ParseDecisionSteps(request.Args);
+        var total = Stopwatch.StartNew();
+        var args = ReadDecisionArgs(request);
+        var steps = ParseDecisionSteps(request.Args, LocalDecision.MaxPlanSteps);
         ArgumentException.ThrowIfNullOrWhiteSpace(args.Goal);
-        if (!double.IsFinite(args.Threshold) || args.Threshold is < 0.5 or > 1)
-        {
-            throw new ArgumentException("threshold must be between 0.5 and 1.");
-        }
+        ValidateDecisionThreshold(args.Threshold);
 
         if (args.Execute && steps is null)
         {
             throw new ArgumentException("execute requires a steps array.");
         }
 
-        LocalDecision.EnsureEnabled(args.AllowCloud);
+        if (args.Execute)
+        {
+            RequireDecisionStepArgs(steps!);
+        }
 
-        var paragraphList = new ParagraphCommands().List(GetBatch(request.SessionId), take: MaxDecisionParagraphs + 1);
-        EnsureDecisionScope(paragraphList.TotalCount);
-        var targets = paragraphList.Paragraphs.ToDictionary(
-            paragraph => $"paragraph:{paragraph.Index}",
-            BuildDecisionTargetLabel,
-            StringComparer.Ordinal);
+        using var overrides = LocalDecision.Override(args.Model, args.Account, args.Escalate);
+        LocalDecision.EnsureEnabled(args.AllowCloud, prefetch: true);
+
+        var timer = Stopwatch.StartNew();
+        var targets = CollectDecisionTargets(request.SessionId, "word_choose");
+        var collectMs = timer.ElapsedMilliseconds;
 
         if (steps is not null)
         {
+            timer.Restart();
             var plan = await LocalDecision.ChoosePlanAsync(
                 args.Goal,
                 "paragraph",
@@ -244,9 +255,11 @@ public sealed class WordMcpService : IDisposable
                 args.Threshold,
                 DecisionActionDescriptions,
                 cancellationToken).ConfigureAwait(false);
+            var planMs = timer.ElapsedMilliseconds;
 
             if (args.Execute)
             {
+                timer.Restart();
                 var preparedArgs = new Dictionary<int, Dictionary<string, JsonElement>>();
                 var execution = ExecutePlan(
                     plan,
@@ -256,7 +269,7 @@ public sealed class WordMcpService : IDisposable
                         {
                             preparedArgs.Add(
                                 step.Step,
-                                BuildDecisionActionArgs(step, steps[step.Step - 1].Args));
+                                BuildDecisionActionArgs(step.Target, step.Action, steps[step.Step - 1].Args));
                             return null;
                         }
                         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
@@ -271,12 +284,14 @@ public sealed class WordMcpService : IDisposable
                         Args = JsonSerializer.Serialize(preparedArgs[step.Step]),
                         Source = "decision.execute"
                     }));
-                return ServiceResponse.Ok(execution);
+                return ServiceResponse.Ok(WithTimings(
+                    execution, collectMs, planMs, timer.ElapsedMilliseconds, total.ElapsedMilliseconds));
             }
 
-            return ServiceResponse.Ok(plan);
+            return ServiceResponse.Ok(WithTimings(plan, collectMs, planMs, null, total.ElapsedMilliseconds));
         }
 
+        timer.Restart();
         var result = await LocalDecision.ChooseAsync(
             args.Goal,
             "paragraph",
@@ -287,10 +302,241 @@ public sealed class WordMcpService : IDisposable
             DecisionActionDescriptions,
             cancellationToken).ConfigureAwait(false);
 
+        return ServiceResponse.Ok(WithTimings(
+            result, collectMs, timer.ElapsedMilliseconds, null, total.ElapsedMilliseconds));
+    }
+
+    private async Task<ServiceResponse> RunDecisionAsync(ServiceRequest request, CancellationToken cancellationToken)
+    {
+        var args = ReadDecisionArgs(request);
+        var steps = ParseDecisionSteps(request.Args, LocalDecision.MaxRunSteps)
+            ?? throw new ArgumentException($"steps must contain 1-{LocalDecision.MaxRunSteps} strings or objects.");
+        RequireDecisionStepArgs(steps);
+        ArgumentException.ThrowIfNullOrWhiteSpace(args.Goal);
+        ValidateDecisionThreshold(args.Threshold);
+
+        using var overrides = LocalDecision.Override(args.Model, args.Account, args.Escalate);
+        LocalDecision.EnsureEnabled(args.AllowCloud, prefetch: true);
+
+        var sessionId = request.SessionId;
+        var result = await RunParagraphStepsAsync(
+            args.Goal,
+            steps,
+            () => new ParagraphCommands().List(GetBatch(sessionId), take: MaxDecisionParagraphs + 1),
+            InvokeTool,
+            sessionId,
+            args.AllowCloud,
+            args.Threshold,
+            cancellationToken).ConfigureAwait(false);
         return ServiceResponse.Ok(result);
     }
 
-    private static List<ParsedDecisionStep>? ParseDecisionSteps(string? argsJson)
+    private async Task<ServiceResponse> VerifyDecisionAsync(ServiceRequest request, CancellationToken cancellationToken)
+    {
+        var total = Stopwatch.StartNew();
+        var args = ReadDecisionArgs(request);
+        if (string.IsNullOrWhiteSpace(args.Expectation))
+        {
+            throw new ArgumentException("expectation is required.");
+        }
+
+        ValidateDecisionThreshold(args.Threshold);
+
+        using var overrides = LocalDecision.Override(args.Model, args.Account, args.Escalate);
+        LocalDecision.EnsureEnabled(args.AllowCloud, prefetch: true);
+
+        var timer = Stopwatch.StartNew();
+        var state = BuildVerifyState(CollectDecisionTargets(request.SessionId, "word_verify"));
+        var collectMs = timer.ElapsedMilliseconds;
+        timer.Restart();
+        var result = await LocalDecision.VerifyAsync(
+            args.Expectation,
+            "document",
+            state,
+            args.AllowCloud,
+            args.Threshold,
+            cancellationToken).ConfigureAwait(false);
+
+        return ServiceResponse.Ok(WithTimings(
+            result, collectMs, timer.ElapsedMilliseconds, null, total.ElapsedMilliseconds));
+    }
+
+    /// <summary>
+    /// Runs caller-written paragraph steps one at a time. Each step observes the same paragraph
+    /// candidates <c>decision.choose</c> collects and executes the chosen action exactly like
+    /// <c>decision.choose</c> with <c>execute</c> does, using that step's args.
+    /// </summary>
+    internal static Task<RunResult> RunParagraphStepsAsync(
+        string goal,
+        IReadOnlyList<ParsedDecisionStep> steps,
+        Func<ParagraphListResult> listParagraphs,
+        Func<ServiceRequest, ServiceResponse> invoke,
+        string? sessionId,
+        bool allowCloud,
+        double threshold,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(steps);
+        ArgumentNullException.ThrowIfNull(listParagraphs);
+        ArgumentNullException.ThrowIfNull(invoke);
+
+        var inputs = new RunStepInput[steps.Count];
+        var stepArgs = new Dictionary<RunStepInput, IReadOnlyDictionary<string, JsonElement>>(ReferenceEqualityComparer.Instance);
+        for (var index = 0; index < steps.Count; index++)
+        {
+            inputs[index] = new RunStepInput(steps[index].Text);
+            stepArgs.Add(inputs[index], steps[index].Args);
+        }
+
+        // Paragraph labels omit spacing and indents, so the args a step applied are part of the
+        // signature; otherwise two different format steps on one paragraph would look stuck.
+        var applied = new SortedDictionary<string, SortedDictionary<string, string>>(StringComparer.Ordinal);
+
+        Task<RunObservation> Observe(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var paragraphs = listParagraphs();
+            EnsureDecisionScope(paragraphs.TotalCount, "word_run");
+            var targets = BuildDecisionTargets(paragraphs);
+            return Task.FromResult(new RunObservation(targets, DecisionActions, BuildRunSignature(targets, applied)));
+        }
+
+        Task<object?> Act(RunStepInput step, string target, string action, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
+            var actionArgs = BuildDecisionActionArgs(target, action, stepArgs[step]);
+            ServiceResponse response;
+            try
+            {
+                response = invoke(new ServiceRequest
+                {
+                    Command = action,
+                    SessionId = sessionId,
+                    Args = JsonSerializer.Serialize(actionArgs),
+                    Source = "decision.run"
+                });
+            }
+            catch (ArgumentOutOfRangeException ex) when (ex.ParamName == "index")
+            {
+                throw new StaleTargetException(ex.Message, ex);
+            }
+
+            if (!response.Success)
+            {
+                throw new InvalidOperationException(response.ErrorMessage ?? "The paragraph command failed.");
+            }
+
+            if (!applied.TryGetValue(target, out var record))
+            {
+                record = new SortedDictionary<string, string>(StringComparer.Ordinal);
+                applied.Add(target, record);
+            }
+
+            foreach (var (name, value) in actionArgs)
+            {
+                if (name != "index")
+                {
+                    record[name] = value.GetRawText();
+                }
+            }
+
+            using var document = JsonDocument.Parse(response.Result ?? "null");
+            return Task.FromResult<object?>(document.RootElement.Clone());
+        }
+
+        return LocalDecision.RunAsync(
+            goal,
+            "paragraph",
+            inputs,
+            Observe,
+            Act,
+            allowCloud,
+            threshold,
+            DecisionActionDescriptions,
+            cancellationToken);
+    }
+
+    private static string BuildRunSignature(
+        IReadOnlyDictionary<string, string> targets,
+        SortedDictionary<string, SortedDictionary<string, string>> applied)
+    {
+        var builder = new StringBuilder();
+        foreach (var (target, label) in targets)
+        {
+            builder.Append(target).Append('=').Append(label).Append('\n');
+        }
+
+        foreach (var (target, record) in applied)
+        {
+            builder.Append(target).Append(':');
+            foreach (var (name, value) in record)
+            {
+                builder.Append(name).Append('=').Append(value).Append(';');
+            }
+
+            builder.Append('\n');
+        }
+
+        return builder.ToString();
+    }
+
+    private Dictionary<string, string> CollectDecisionTargets(string? sessionId, string command)
+    {
+        var paragraphList = new ParagraphCommands().List(GetBatch(sessionId), take: MaxDecisionParagraphs + 1);
+        EnsureDecisionScope(paragraphList.TotalCount, command);
+        return BuildDecisionTargets(paragraphList);
+    }
+
+    internal static Dictionary<string, string> BuildDecisionTargets(ParagraphListResult paragraphs)
+    {
+        ArgumentNullException.ThrowIfNull(paragraphs);
+        return paragraphs.Paragraphs.ToDictionary(
+            paragraph => $"paragraph:{paragraph.Index}",
+            BuildDecisionTargetLabel,
+            StringComparer.Ordinal);
+    }
+
+    /// <summary>The compact JSON state <c>decision.verify</c> checks: the same labels choose collects.</summary>
+    internal static string BuildVerifyState(IReadOnlyDictionary<string, string> targets)
+        => JsonSerializer.Serialize(new { paragraphs = targets }, VerifyStateJson);
+
+    /// <summary>
+    /// Adds <c>timingsMs</c> (collect, decide, execute when executed, total) to a decision result
+    /// without changing any of its existing fields.
+    /// </summary>
+    internal static JsonObject WithTimings(object result, long collectMs, long decideMs, long? executeMs, long totalMs)
+    {
+        var node = JsonSerializer.SerializeToNode(result, ServiceProtocol.JsonOptions)?.AsObject()
+            ?? throw new InvalidOperationException("The decision result is empty.");
+        var timings = new JsonObject
+        {
+            ["collect"] = collectMs,
+            ["decide"] = decideMs
+        };
+        if (executeMs is { } execute)
+        {
+            timings["execute"] = execute;
+        }
+
+        timings["total"] = totalMs;
+        node["timingsMs"] = timings;
+        return node;
+    }
+
+    private static DecisionArgs ReadDecisionArgs(ServiceRequest request)
+        => request.Args is null
+            ? new DecisionArgs()
+            : ServiceProtocol.Deserialize<DecisionArgs>(request.Args) ?? new DecisionArgs();
+
+    private static void ValidateDecisionThreshold(double threshold)
+    {
+        if (!double.IsFinite(threshold) || threshold is < 0.5 or > 1)
+        {
+            throw new ArgumentException("threshold must be between 0.5 and 1.");
+        }
+    }
+
+    internal static List<ParsedDecisionStep>? ParseDecisionSteps(string? argsJson, int maxSteps)
     {
         if (string.IsNullOrWhiteSpace(argsJson))
         {
@@ -310,9 +556,9 @@ public sealed class WordMcpService : IDisposable
         }
 
         var elements = stepsElement.EnumerateArray().ToArray();
-        if (elements.Length is < 1 or > LocalDecision.MaxPlanSteps)
+        if (elements.Length < 1 || elements.Length > maxSteps)
         {
-            throw new ArgumentException($"steps must contain 1-{LocalDecision.MaxPlanSteps} strings or objects.");
+            throw new ArgumentException($"steps must contain 1-{maxSteps} strings or objects.");
         }
 
         var steps = new List<ParsedDecisionStep>(elements.Length);
@@ -396,6 +642,20 @@ public sealed class WordMcpService : IDisposable
         if (string.IsNullOrWhiteSpace(text) || text.Length > 200)
         {
             throw new ArgumentException($"steps[{index}] must contain 1-200 non-whitespace characters.");
+        }
+    }
+
+    // Every executable Word action needs a value, so a step without args could only fail after its decision call.
+    internal static void RequireDecisionStepArgs(IReadOnlyList<ParsedDecisionStep> steps)
+    {
+        for (var index = 0; index < steps.Count; index++)
+        {
+            if (steps[index].Args.Count == 0)
+            {
+                throw new ArgumentException(
+                    $"steps[{index}].args is required to change the document: give the value to apply (style, alignment, "
+                    + "or a paragraph format setting), e.g. {\"text\":\"Center the summary\",\"args\":{\"alignment\":\"center\"}}.");
+            }
         }
     }
 
@@ -557,41 +817,43 @@ public sealed class WordMcpService : IDisposable
         object? result)
         => new(step.Step, step.Text, step.Outcome, step.Target, step.Action, step.Model, executed, result, error);
 
-    private static Dictionary<string, JsonElement> BuildDecisionActionArgs(
-        PlanStep step,
+    internal static Dictionary<string, JsonElement> BuildDecisionActionArgs(
+        string? target,
+        string? action,
         IReadOnlyDictionary<string, JsonElement> stepArgs)
     {
-        if (step.Action is not ("paragraph.set-style" or "paragraph.set-alignment" or "paragraph.format"))
+        ArgumentNullException.ThrowIfNull(stepArgs);
+        if (action is not ("paragraph.set-style" or "paragraph.set-alignment" or "paragraph.format"))
         {
-            throw new InvalidOperationException($"Cannot execute unsupported action '{step.Action}'.");
+            throw new InvalidOperationException($"Cannot execute unsupported action '{action}'.");
         }
 
-        if (step.Target is null
-            || !step.Target.StartsWith("paragraph:", StringComparison.Ordinal)
-            || !int.TryParse(step.Target.AsSpan("paragraph:".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+        if (target is null
+            || !target.StartsWith("paragraph:", StringComparison.Ordinal)
+            || !int.TryParse(target.AsSpan("paragraph:".Length), NumberStyles.None, CultureInfo.InvariantCulture, out var index)
             || index < 1)
         {
-            throw new InvalidOperationException($"Cannot execute invalid paragraph target '{step.Target}'.");
+            throw new InvalidOperationException($"Cannot execute invalid paragraph target '{target}'.");
         }
 
-        if (stepArgs.Keys.Any(name => !DecisionArgumentActions[name].Equals(step.Action, StringComparison.Ordinal)))
+        if (stepArgs.Keys.Any(name => !DecisionArgumentActions[name].Equals(action, StringComparison.Ordinal)))
         {
-            throw new ArgumentException($"The supplied args do not match selected action '{step.Action}'.");
+            throw new ArgumentException($"The supplied args do not match selected action '{action}'.");
         }
 
-        var required = step.Action switch
+        var required = action switch
         {
             "paragraph.set-style" => "style",
             "paragraph.set-alignment" => "alignment",
             "paragraph.format" => null,
-            _ => throw new InvalidOperationException($"Cannot execute unsupported action '{step.Action}'.")
+            _ => throw new InvalidOperationException($"Cannot execute unsupported action '{action}'.")
         };
         if (required is not null && !stepArgs.ContainsKey(required))
         {
-            throw new ArgumentException($"args.{required.Replace('_', '-')} is required to execute '{step.Action}'.");
+            throw new ArgumentException($"args.{required.Replace('_', '-')} is required to execute '{action}'.");
         }
 
-        if (step.Action == "paragraph.format" && stepArgs.Count == 0)
+        if (action == "paragraph.format" && stepArgs.Count == 0)
         {
             throw new ArgumentException("At least one paragraph format argument is required to execute paragraph.format.");
         }
@@ -609,12 +871,12 @@ public sealed class WordMcpService : IDisposable
         return actionArgs;
     }
 
-    internal static void EnsureDecisionScope(int paragraphCount)
+    internal static void EnsureDecisionScope(int paragraphCount, string command = "word_choose")
     {
         if (paragraphCount > MaxDecisionParagraphs)
         {
             throw new InvalidOperationException(
-                $"word_choose supports documents with at most {MaxDecisionParagraphs} paragraphs; "
+                $"{command} supports documents with at most {MaxDecisionParagraphs} paragraphs; "
                 + $"this document has {paragraphCount}. No partial decision was made.");
         }
     }
@@ -905,9 +1167,17 @@ public sealed class WordMcpService : IDisposable
         public double Threshold { get; init; } = 0.75;
 
         public bool Execute { get; init; }
+
+        public string? Model { get; init; }
+
+        public string? Account { get; init; }
+
+        public string? Escalate { get; init; }
+
+        public string? Expectation { get; init; }
     }
 
-    private sealed record ParsedDecisionStep(string Text, IReadOnlyDictionary<string, JsonElement> Args);
+    internal sealed record ParsedDecisionStep(string Text, IReadOnlyDictionary<string, JsonElement> Args);
 
     internal sealed record DecisionExecutionResult(
         bool Success,

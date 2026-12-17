@@ -88,15 +88,36 @@ Plan targets reflect the document state before the plan runs. Executable actions
 indexes. Each object accepts action parameters such as `{"style":"Heading 1"}`,
 `{"alignment":"center"}`, or `{"space-after":12}`. Unknown argument names and malformed values are
 rejected before the decision request; arguments are never included in the model input. The output
-includes the plan, per-step execution status/result/error, model names, escalation counts, and token
-usage. Without `--execute`, existing suggest-only behavior is unchanged.
+includes the plan, per-step execution status/result/error, model names, escalation counts, token
+usage, and `timingsMs` (`collect`, `decide`, `execute` when executed, `total`). Without `--execute`,
+existing suggest-only behavior is unchanged.
+
+`wordcli run` executes 1-20 steps one at a time: each step re-reads the paragraphs, lets the model pick
+the paragraph and action, and applies it with that step's `args`, so later steps see earlier changes.
+It stops at the first non-completed step; `outcome` is `completed`, `abstained`, `stuck`, `stale`, or
+`failed`. `wordcli verify` asks whether an expectation holds for the current paragraphs and returns
+`verified`, `not-verified`, or `uncertain`. Both exit 0 for every outcome and non-zero only on errors.
+
+```powershell
+wordcli run --session <SESSION_ID> --goal "Format the report" --steps '[{"text":"Make the title a heading","args":{"style":"Heading 1"}}]'
+wordcli run --session <SESSION_ID> --goal "Format the report" --steps-json steps.json   # or --steps-json - < steps.json
+wordcli verify --session <SESSION_ID> --expect "The first paragraph uses the Title style"
+```
+
+Every `run` step (and every `choose --execute` step) needs `args` with the value to apply; steps
+without args are rejected before any decision call.
+
+`choose`, `run`, and `verify` accept `--model <ms11|luna|ID>`, `--account <gh login>`, and
+`--escalate <auto|luna|ms11|none|MODEL>` to override the saved settings for one call. A preset model
+switches the endpoint too; `luna` is a cloud endpoint and needs `--allow-cloud`.
 
 Decisions are disabled by default. The `decision` CLI command manages persistent settings in
-`%APPDATA%\wordmcp\decision.json`:
+`%APPDATA%\wordmcp\decision.json` (`WORDMCP_DECISION_CONFIG` overrides the path):
 
 ```powershell
 wordcli decision status
 wordcli decision set --endpoint "http://127.0.0.1:PORT/" --format systemone --model "your-model" --auth none --escalate none
+wordcli decision set --preset luna --account your-gh-login   # ms11 or luna: endpoint, format, model and gh auth
 wordcli decision enable
 # Later: wordcli decision disable
 # Remove saved settings: wordcli decision reset
@@ -121,8 +142,8 @@ remains denied unless the invocation also includes `--allow-cloud`. The default 
 Copilot System One; only grant consent for approved goals and paragraph excerpts.
 The MCP tool is `word_choose` and accepts the equivalent `allow_cloud` and `threshold`
 arguments plus an optional `steps` array of strings or `{ "text": "...", "args": {...} }` objects,
-and `execute: true` to run selected steps. `wordcli-fast choose` and `wordcli-fast decision`
-intentionally fall back to the managed CLI.
+and `execute: true` to run selected steps. `word_run` (`goal`, `steps`) and `word_verify`
+(`expectation`) mirror the CLI commands; all three accept `model`, `account`, and `escalate`.
 
 Commands print one JSON object to stdout. Errors have `success: false` and use a non-zero exit
 code. `--output` / `-o` writes JSON to a file; for screenshot output it decodes the returned
@@ -144,6 +165,9 @@ the managed tools use the repository-pinned .NET 9 SDK.
 Keep both executables together. With a running CLI service, `wordcli-fast session list`
 and ordinary tool calls such as `wordcli-fast document get-info -s <ID>` use the pipe
 directly. Tool arguments are parsed by the managed CLI service after a compatibility check.
-Help, discovery, batch, file output, decision suggestions, other session commands, and cold starts use the
+`choose`, `run`, `verify`, and `decision status` are also forwarded natively with identical JSON
+output when the service sees the same decision environment variables and settings path; otherwise,
+and for `--steps-json`, they use the managed executable.
+Help, discovery, batch, file output, other decision and session commands, and cold starts use the
 adjacent managed executable. There is no automatic replay after sending a tool request.
 Set `WORDMCP_CLI_TRACE=1` for route diagnostics on stderr; use `wordcli` to bypass the launcher.

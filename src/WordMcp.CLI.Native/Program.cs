@@ -27,7 +27,7 @@ internal static class Program
                     }
 
                     Console.WriteLine(response.Result ?? """{"success":true}""");
-                    return 0;
+                    return IsUnsuccessfulChoose(filtered, response.Result) ? 1 : 0;
                 }
             }
 
@@ -64,7 +64,12 @@ internal static class Program
         {
             "session" or "file" when args.Length == 2 && args[1].Equals("list", StringComparison.OrdinalIgnoreCase)
                 => new ServiceRequest { Command = "session.list", Source = "cli" },
-            "session" or "file" or "service" or "schema" or "list-actions" or "batch" or "choose" or "decision" => null,
+            "choose" or "run" or "verify" when !args.Any(a => a.StartsWith("--steps-json", StringComparison.OrdinalIgnoreCase))
+                => DecisionRequest(args),
+            "decision" when args.Length == 2 && args[1].Equals("status", StringComparison.OrdinalIgnoreCase)
+                => DecisionRequest(args),
+            "session" or "file" or "service" or "schema" or "list-actions" or "batch" or "choose" or "run" or "verify"
+                or "decision" => null,
             _ => new ServiceRequest
             {
                 Command = ServiceProtocol.CliTool,
@@ -72,6 +77,35 @@ internal static class Program
                 Source = "cli"
             }
         };
+    }
+
+    // The daemon builds the same request the managed CLI would, so the output matches it byte for byte.
+    private static ServiceRequest DecisionRequest(string[] args)
+        => new()
+        {
+            Command = ServiceProtocol.CliDecision,
+            Args = JsonSerializer.Serialize(args, WireJson.Default.StringArray),
+            Source = "cli"
+        };
+
+    private static bool IsUnsuccessfulChoose(string[] args, string? result)
+    {
+        if (result is null || !args[0].Equals("choose", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(result);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("success", out var success)
+                && success.ValueKind == JsonValueKind.False;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
     }
 
     private static async Task<ServiceResponse?> SendAsync(ServiceRequest request)
@@ -93,6 +127,23 @@ internal static class Program
             var capability = await connection.ExchangeAsync(
                 new ServiceRequest { Command = ServiceProtocol.CliCapabilities, Source = "cli" }, timeout.Token).ConfigureAwait(false);
             if (!capability.Success || capability.Result != $"\"{ServiceProtocol.CliTool}\"")
+            {
+                return null;
+            }
+        }
+        else if (request.Command == ServiceProtocol.CliDecision)
+        {
+            // The daemon checks decision settings with its own environment; only forward when it matches ours.
+            var environment = await connection.ExchangeAsync(
+                new ServiceRequest { Command = ServiceProtocol.CliDecisionEnvironment, Source = "cli" }, timeout.Token).ConfigureAwait(false);
+            if (!environment.Success || environment.Result is null)
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(environment.Result);
+            if (document.RootElement.ValueKind != JsonValueKind.String
+                || document.RootElement.GetString() != DecisionEnvironment.Fingerprint())
             {
                 return null;
             }

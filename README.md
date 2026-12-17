@@ -92,6 +92,10 @@ only returns the plan. With `--execute` (CLI) or `execute: true` (MCP), selected
 and paragraph-format steps run in order. Execution is refused without applying changes if any step
 is unresolved or argument pre-validation fails, and stops at the first runtime failure. Plan targets
 describe the document before edits run. These formatting actions do not shift paragraph indexes.
+`wordcli run` / `word_run` executes 1-20 `{text, args}` steps one at a time against freshly read paragraphs and
+reports `completed`, `abstained`, `stuck`, `stale` or `failed`. `wordcli verify` / `word_verify` checks
+an expectation against the current paragraphs. `--model`, `--account` and `--escalate` (MCP: `model`,
+`account`, `escalate`) override the saved settings for one call, and results include `timingsMs`.
 Decision support remains disabled by default; configuration and cloud-consent
 requirements are documented in the [CLI guide](src/WordMcp.CLI/README.md#decision-suggestions).
 
