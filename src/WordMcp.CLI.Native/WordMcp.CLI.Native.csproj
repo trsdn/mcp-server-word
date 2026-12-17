@@ -12,5 +12,6 @@
     <Compile Include="..\WordMcp.Service\ServiceConnection.cs" Link="ServiceConnection.cs" />
     <Compile Include="..\WordMcp.Service\ServiceProtocol.cs" Link="ServiceProtocol.cs" />
     <Compile Include="..\WordMcp.Service\ServiceSecurity.cs" Link="ServiceSecurity.cs" />
+    <Compile Include="..\WordMcp.Service\DecisionEnvironment.cs" Link="DecisionEnvironment.cs" />
   </ItemGroup>
 </Project>

@@ -97,10 +97,17 @@ internal static class BatchRunner
             {
                 throw new CliUsageException($"Batch entry at index {i} is missing 'command'.");
             }
-            if (entries[i].Command == "decision.choose")
+            if (entries[i].Command is "decision.choose" or "decision.run" or "decision.verify")
             {
-                LocalDecisions.LocalDecision.EnsureEnabled(entries[i].Args is { ValueKind: JsonValueKind.Object } options
-                    && options.TryGetProperty("allowCloud", out var consent) && consent.ValueKind == JsonValueKind.True);
+                var options = entries[i].Args is { ValueKind: JsonValueKind.Object } value ? value : default;
+                using (LocalDecisions.LocalDecision.Override(
+                    ReadDecisionString(options, "model"),
+                    ReadDecisionString(options, "account"),
+                    ReadDecisionString(options, "escalate")))
+                {
+                    LocalDecisions.LocalDecision.EnsureEnabled(options.ValueKind == JsonValueKind.Object
+                        && options.TryGetProperty("allowCloud", out var consent) && consent.ValueKind == JsonValueKind.True);
+                }
             }
         }
 
@@ -312,6 +319,13 @@ internal static class BatchRunner
             return null;
         }
     }
+
+    private static string? ReadDecisionString(JsonElement options, string name)
+        => options.ValueKind == JsonValueKind.Object
+            && options.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
 
     private static JsonElement? TryCloneJson(string? json)
     {

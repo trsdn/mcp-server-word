@@ -16,9 +16,13 @@ prefer `word_choose(session_id:..., goal:...)` once in the same Word session,
 not UIA. For several edits in one document, pass all steps to `word_choose` once.
 Steps may be strings or `{text, args}` objects; only the text is sent to the model.
 By default the tool only suggests. Set `execute:true` to run selected style,
-alignment, and paragraph-format steps in order. If any step is unresolved or
+alignment, and paragraph-format steps in order; every executed step needs `args`
+with the value to apply. If any step is unresolved or
 pre-validation fails, nothing is applied; execution stops at the first runtime
-failure. With the persisted switch enabled, or
+failure. When later steps depend on earlier edits, use `word_run(session_id, goal,
+steps)` (1-20 `{text, args}` steps, each re-reads the paragraphs; check `outcome`), then
+`word_verify(session_id, expectation)` to confirm. `model`, `account` and
+`escalate` override the saved settings for one call. With the persisted switch enabled, or
 `WORDMCP_DECISIONS=on`, set
 `allow_cloud:true` for already approved goals and excerpts without repeating the
 prompt. Loopback needs no cloud flag. Plan targets reflect the document before

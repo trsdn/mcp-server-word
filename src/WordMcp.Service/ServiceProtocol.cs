@@ -19,6 +19,8 @@ public static class ServiceProtocol
 {
     internal const string CliCapabilities = "cli.capabilities";
     internal const string CliTool = "cli.tool.v1";
+    internal const string CliDecision = "cli.decision.v1";
+    internal const string CliDecisionEnvironment = "cli.decision-environment";
 
     /// <summary>
     /// Gets the serializer options used for every message on the wire.

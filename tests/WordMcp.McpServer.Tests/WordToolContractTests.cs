@@ -124,4 +124,108 @@ public class WordToolContractTests
         Assert.Contains("Unknown argument 'mystery'", result.RootElement.GetProperty("errorMessage").GetString(),
             StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void DecisionRunToolRejectsStepsWithoutArgs()
+    {
+        using var stepDocument = JsonDocument.Parse("\"Make the title a heading\"");
+
+        var json = WordDecisionTool.Run("format the title", "word-test-session", [stepDocument.RootElement.Clone()]);
+
+        using var result = JsonDocument.Parse(json);
+        Assert.False(result.RootElement.GetProperty("success").GetBoolean());
+        Assert.Contains("steps[0].args is required", result.RootElement.GetProperty("errorMessage").GetString(),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void DecisionRunAndVerifyToolsRespectTheDecisionSwitch()
+    {
+        var previous = Environment.GetEnvironmentVariable("WORDMCP_DECISIONS");
+        Environment.SetEnvironmentVariable("WORDMCP_DECISIONS", "off");
+        using var stepDocument = JsonDocument.Parse(
+            """{"text":"Make the title a heading","args":{"style":"Heading 1"}}""");
+
+        try
+        {
+            foreach (var json in new[]
+            {
+                WordDecisionTool.Run("format the title", "word-test-session", [stepDocument.RootElement.Clone()]),
+                WordDecisionTool.Verify("The title is a heading", "word-test-session")
+            })
+            {
+                using var result = JsonDocument.Parse(json);
+                Assert.False(result.RootElement.GetProperty("success").GetBoolean());
+                Assert.Contains("Decisions are off", result.RootElement.GetProperty("errorMessage").GetString(),
+                    StringComparison.Ordinal);
+            }
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("WORDMCP_DECISIONS", previous);
+        }
+    }
+
+    [Fact]
+    public void DecisionRunToolAcceptsTwentyStepsButNotMore()
+    {
+        var previous = Environment.GetEnvironmentVariable("WORDMCP_DECISIONS");
+        Environment.SetEnvironmentVariable("WORDMCP_DECISIONS", "off");
+        try
+        {
+            static string Error(int count)
+            {
+                var steps = Enumerable.Range(0, count)
+                    .Select(i => JsonSerializer.SerializeToElement(new { text = $"step {i}", args = new { alignment = "center" } }))
+                    .ToArray();
+                using var result = JsonDocument.Parse(WordDecisionTool.Run("format", "word-test-session", steps));
+                return result.RootElement.GetProperty("errorMessage").GetString()!;
+            }
+
+            Assert.Contains("Decisions are off", Error(20), StringComparison.Ordinal);
+            Assert.Contains("steps must contain 1-20", Error(21), StringComparison.Ordinal);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("WORDMCP_DECISIONS", previous);
+        }
+    }
+
+    [Fact]
+    public void DecisionToolOverridesApplyToTheSwitchCheck()
+    {
+        var names = new[]
+        {
+            "WORDMCP_DECISIONS", "WORDMCP_DECISION_ENDPOINT", "WORDMCP_DECISION_AUTH", "WORDMCP_DECISION_ACCOUNT",
+            "WORDMCP_DECISION_FORMAT", "WORDMCP_DECISION_ESCALATE", "WORDMCP_DECISION_CONFIG"
+        };
+        var previous = names.ToDictionary(name => name, Environment.GetEnvironmentVariable);
+        Environment.SetEnvironmentVariable("WORDMCP_DECISIONS", "on");
+        Environment.SetEnvironmentVariable(
+            "WORDMCP_DECISION_CONFIG", Path.Combine(AppContext.BaseDirectory, $"missing-decision-{Guid.NewGuid():N}.json"));
+        Environment.SetEnvironmentVariable("WORDMCP_DECISION_ENDPOINT", "http://127.0.0.1:9/");
+        Environment.SetEnvironmentVariable("WORDMCP_DECISION_AUTH", "none");
+        Environment.SetEnvironmentVariable("WORDMCP_DECISION_ACCOUNT", null);
+        Environment.SetEnvironmentVariable("WORDMCP_DECISION_FORMAT", "systemone");
+        Environment.SetEnvironmentVariable("WORDMCP_DECISION_ESCALATE", "none");
+        try
+        {
+            using var account = JsonDocument.Parse(WordDecisionTool.Verify(
+                "The title is a heading", "word-test-session", account: "octo-cat"));
+            Assert.Contains("only applies to gh authentication",
+                account.RootElement.GetProperty("errorMessage").GetString(), StringComparison.Ordinal);
+
+            using var cloud = JsonDocument.Parse(WordDecisionTool.Choose(
+                "format the title", "word-test-session", model: "luna"));
+            Assert.Contains("cloud consent", cloud.RootElement.GetProperty("errorMessage").GetString(),
+                StringComparison.Ordinal);
+        }
+        finally
+        {
+            foreach (var (name, value) in previous)
+            {
+                Environment.SetEnvironmentVariable(name, value);
+            }
+        }
+    }
 }

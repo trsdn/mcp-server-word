@@ -246,6 +246,11 @@ public sealed class ServiceHost : IDisposable
                     return ServiceResponse.Ok(ServiceProtocol.CliTool);
                 }
 
+                if (request.Command == ServiceProtocol.CliDecisionEnvironment)
+                {
+                    return ServiceResponse.Ok(DecisionEnvironment.Fingerprint());
+                }
+
                 request = TranslateRequest(request);
             }
         }

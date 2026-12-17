@@ -16,11 +16,18 @@ suggestions, or objects with `text` and `args` to provide parameters such as `st
 or `space-after`. Only step text is sent to the model. Add `--execute` to apply selected formatting
 steps in order. If any step is unresolved or any selected step's arguments fail validation, nothing
 is applied. Execution stops at the first runtime failure. Without `--execute`, choose remains suggestion-only.
+When later steps depend on earlier edits, use `wordcli -q run -s <id> --goal "<goal>" --steps '[{"text":"...","args":{...}}]'`
+or `--steps-json <file|->` (1-20 steps, each re-reads the paragraphs; check `outcome`). Every `run` step, and
+every step of `choose --execute`, needs `args` with the value to apply; steps without them are rejected before
+any model call. Use `wordcli -q verify -s <id> --expect "<text>"`
+to confirm the result. `--model ms11|luna|<id>`, `--account <gh login>` and `--escalate` override the
+saved settings for one call; results include `timingsMs`.
 
 Enable the local decision source once with `wordcli decision enable`; use
 `wordcli decision status` to inspect it and `wordcli decision disable` to turn it off.
 Configure its endpoint with `wordcli decision set --endpoint <url> --format systemone|decisions
---model <id> --auth gh|none|env:VAR --escalate auto|none|<model>`. This replaces setting the
+--model <id> --auth gh|none|env:VAR --account <gh login> --escalate auto|none|<model>`, or
+`wordcli decision set --preset ms11|luna`. This replaces setting the
 enable environment variable before every session. `WORDMCP_DECISIONS=on|off` still overrides the
 persistent switch; other `WORDMCP_DECISION_*` variables override saved endpoint settings.
 For approved
