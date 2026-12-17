@@ -96,6 +96,8 @@ describe the document before edits run. These formatting actions do not shift pa
 reports `completed`, `abstained`, `stuck`, `stale` or `failed`. `wordcli verify` / `word_verify` checks
 an expectation against the current paragraphs. `--model`, `--account` and `--escalate` (MCP: `model`,
 `account`, `escalate`) override the saved settings for one call, and results include `timingsMs`.
+For a bounded run, pass `--allowed` (MCP: `allowed`) instead of steps. The model orders explicitly
+approved operations on tables, content controls, bookmarks and shapes without seeing selectors or values.
 Decision support remains disabled by default; configuration and cloud-consent
 requirements are documented in the [CLI guide](src/WordMcp.CLI/README.md#decision-suggestions).
 

@@ -28,6 +28,9 @@ steps)` (1-20 `{text, args}` steps, each re-reads the paragraphs; check `outcome
 prompt. Loopback needs no cloud flag. Plan targets reflect the document before
 edits run. Executable paragraph formatting actions do not shift indexes. On
 abstention, disabled decisions or more than 50 paragraphs, narrow locally.
+For bounded runs, pass `allowed` instead of `steps` to `word_run`: 1-20 approved `{label,action,args}`
+objects. Only the goal, labels and action names go to the model. It can order or skip operations,
+not change local arguments. Check returned steps and verify non-paragraph changes with direct reads.
 
 ## Preconditions
 

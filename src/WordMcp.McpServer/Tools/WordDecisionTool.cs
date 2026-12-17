@@ -91,6 +91,7 @@ public static class WordDecisionTool
     /// <param name="goal">What the steps should accomplish together.</param>
     /// <param name="session_id">The open Word session to change.</param>
     /// <param name="steps">1-20 objects with text and the args to apply; steps without args are rejected.</param>
+    /// <param name="allowed">Instead of steps: 1-20 approved {label, action, args} operations. Selectors and values stay local.</param>
     /// <param name="allow_cloud">Whether cloud processing is explicitly permitted for this request.</param>
     /// <param name="threshold">Minimum confidence required to act on a step (0.5 to 1).</param>
     /// <param name="model">Optional model for this request only: ms11, luna, or a model ID.</param>
@@ -98,7 +99,10 @@ public static class WordDecisionTool
     /// <param name="escalate">Optional escalation for this request only: auto, luna, ms11, none, or a model ID.</param>
     /// <returns>The run outcome with per-step results and timings.</returns>
     [McpServerTool(Name = "word_run", Title = "Run Word Steps", Destructive = true)]
-    [Description("Executes 1-20 caller-written paragraph steps one at a time. Each step reads the current paragraphs "
+    [Description("Pass either steps or allowed. allowed lets the model order approved {label,action,args} operations, each at most once: "
+        + "table.read, table.set-cell, table.set-style, content-control.set-text by id, bookmark.get-text and shape.read by name. "
+        + "Only goal, labels and action names go to the model, not args or results. "
+        + "steps executes 1-20 caller-written paragraph steps one at a time. Each step reads the current paragraphs "
         + "(at most 50), lets the configured decision model pick the paragraph and action "
         + "(paragraph.set-style, paragraph.set-alignment, paragraph.format), and applies it with that step's args, "
         + "so later steps see earlier changes. Steps use the word_choose steps shape, for example "
@@ -109,21 +113,25 @@ public static class WordDecisionTool
     public static string Run(
         string goal,
         string session_id,
-        JsonElement[] steps,
+        JsonElement[]? steps = null,
         [DefaultValue(false)] bool allow_cloud = false,
         [DefaultValue(0.75)] double threshold = 0.75,
         string? model = null,
         string? account = null,
-        string? escalate = null)
+        string? escalate = null,
+        JsonElement[]? allowed = null)
         => WordToolsBase.Execute("word_run", "run", () =>
         {
-            if (steps is null)
+            if (steps is null && allowed is null)
             {
                 throw new ArgumentException(
                     $"steps must contain 1-{LocalDecisions.LocalDecision.MaxRunSteps} strings or objects.");
             }
 
-            ValidateSteps(steps, LocalDecisions.LocalDecision.MaxRunSteps, requireArgs: true);
+            if (allowed is not null && (steps is not null || allowed.Length is < 1 or > LocalDecisions.LocalDecision.MaxRunSteps))
+                throw new ArgumentException("Use 1-20 allowed operations instead of steps.");
+            if (steps is not null)
+                ValidateSteps(steps, LocalDecisions.LocalDecision.MaxRunSteps, requireArgs: true);
             EnsureEnabled(allow_cloud, model, account, escalate);
             return ServiceBridge.Invoke("decision.run", session_id, new
             {
@@ -131,6 +139,7 @@ public static class WordDecisionTool
                 allowCloud = allow_cloud,
                 threshold,
                 steps,
+                allowed,
                 model,
                 account,
                 escalate

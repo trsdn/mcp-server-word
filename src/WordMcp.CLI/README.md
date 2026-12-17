@@ -107,6 +107,20 @@ wordcli verify --session <SESSION_ID> --expect "The first paragraph uses the Tit
 Every `run` step (and every `choose --execute` step) needs `args` with the value to apply; steps
 without args are rejected before any decision call.
 
+For a bounded run, supply `--allowed` **instead of** steps. The model chooses the order of
+1-20 approved operations. Each can run at most once, and the model can finish early. Only the
+goal, unique public labels and action names are shared; never put private values in those fields.
+`args` fixes the complete target and values locally. Completed operations aren't rolled back.
+
+```powershell
+wordcli run -s <SESSION_ID> --goal "Read the introduction, then fill in the total" --allowed '[{"label":"Fill total","action":"table.set-cell","args":{"index":1,"row":2,"column":1,"text":"42"}},{"label":"Read introduction","action":"bookmark.get-text","args":{"name":"Intro"}}]'
+```
+
+Allowed operations and exact arguments: `table.read(index)`, `table.set-cell(index,row,column,text)`,
+`table.set-style(index,style)`, `content-control.set-text(id,text)` (no multiple-match tags),
+`bookmark.get-text(name)` and `shape.read(name)` (one exact name). Table coordinates are 1-based.
+Inspect `steps` to see what actually ran. Use direct reads to confirm changes to non-paragraph objects.
+
 `choose`, `run`, and `verify` accept `--model <ms11|luna|ID>`, `--account <gh login>`, and
 `--escalate <auto|luna|ms11|none|MODEL>` to override the saved settings for one call. A preset model
 switches the endpoint too; `luna` is a cloud endpoint and needs `--allow-cloud`.
@@ -142,7 +156,7 @@ remains denied unless the invocation also includes `--allow-cloud`. The default 
 Copilot System One; only grant consent for approved goals and paragraph excerpts.
 The MCP tool is `word_choose` and accepts the equivalent `allow_cloud` and `threshold`
 arguments plus an optional `steps` array of strings or `{ "text": "...", "args": {...} }` objects,
-and `execute: true` to run selected steps. `word_run` (`goal`, `steps`) and `word_verify`
+and `execute: true` to run selected steps. `word_run` (`goal`, either `steps` or `allowed`) and `word_verify`
 (`expectation`) mirror the CLI commands; all three accept `model`, `account`, and `escalate`.
 
 Commands print one JSON object to stdout. Errors have `success: false` and use a non-zero exit

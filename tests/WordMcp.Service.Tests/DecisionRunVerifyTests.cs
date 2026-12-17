@@ -187,6 +187,7 @@ public sealed class DecisionRunVerifyTests
     }
 
     [Theory]
+    [InlineData("decision.run", """{"goal":"format","allowed":[],"steps":["x"]}""", "Use allowed instead of steps")]
     [InlineData("decision.run", """{"goal":"format"}""", "steps must contain 1-20")]
     [InlineData("decision.run", """{"goal":"format","steps":["Make the title a heading"]}""", "steps[0].args is required")]
     [InlineData("decision.choose", """{"goal":"format","execute":true,"steps":[{"text":"Make the title a heading"}]}""", "steps[0].args is required")]
