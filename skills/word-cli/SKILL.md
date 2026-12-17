@@ -7,6 +7,8 @@ description: Automate Microsoft Word documents (.docx, .docm, .dotx) using the w
 
 Use `wordcli` instead of raw COM or `python-docx` for creating, reading, editing, formatting, reviewing, and exporting Word documents on Windows.
 
+When installed, prefer `wordcli-fast -q` for warm sessions, batches (stdin or `--input`) and decisions. Use `wordcli` for help, discovery and file output. Never retry a write after a lost reply.
+
 ## Choosing a paragraph
 
 Use a known paragraph index directly. For a semantic formatting request, prefer

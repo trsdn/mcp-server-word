@@ -147,6 +147,23 @@ public class CliCommandAndDaemonTests
     }
 
     [Fact]
+    public void SessionRequestsPreservePathsOptionsAndCloseDefaults()
+    {
+        var open = CliArguments.OpenSession("open", [@"C:\My Docs\draft.docx", "--show", "--timeout=90"]);
+        Assert.Equal("session.open", open.Command);
+        Assert.Equal("""{"filePath":"C:\\My Docs\\draft.docx","visible":true,"timeoutSeconds":90}""", open.Args);
+        var create = CliArguments.OpenSession("create", ["--file=relative.docx", "--visible=false"]);
+        Assert.Equal("session.create", create.Command);
+        Assert.Equal("""{"filePath":"relative.docx","visible":false}""", create.Args);
+        Assert.Equal("""{"save":false}""", CliArguments.CloseSession(["s1"]).Args);
+        var close = CliArguments.CloseSession(["-s", "s2", "--save"]);
+        Assert.Equal("s2", close.SessionId);
+        Assert.Equal("""{"save":true}""", close.Args);
+        Assert.Throws<CliUsageException>(() => CliArguments.OpenSession("open", ["test.docx", "--timeout", "0"]));
+        Assert.Throws<CliUsageException>(() => CliArguments.CloseSession(["s1", "--save=maybe"]));
+    }
+
+    [Fact]
     public void BatchNormalizeArgsMapsCamelAndKebabKeysToSnakeCase()
     {
         var categories = CliCatalog.Load();

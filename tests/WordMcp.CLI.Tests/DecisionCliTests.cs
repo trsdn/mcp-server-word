@@ -151,6 +151,25 @@ public sealed class DecisionCliTests
     }
 
     [Fact]
+    public void NativeBatchPreflightAppliesConsentAndOverridesBeforeAnyStep()
+    {
+        using var environment = LoopbackDecisions();
+        const string batch = """
+            {"command":"paragraph.add","args":{"text":"not executed"}}
+            {"command":"decision.verify","args":{"model":"luna","allowCloud":false}}
+            """;
+
+        var denied = BatchRunner.PrepareNativeBatch(batch, []);
+        Assert.False(denied.Success);
+        Assert.Contains("cloud consent", denied.ErrorMessage, StringComparison.Ordinal);
+        Assert.Null(denied.Result);
+        Assert.True(BatchRunner.PrepareNativeBatch(batch.Replace("false", "true", StringComparison.Ordinal), []).Success);
+
+        Environment.SetEnvironmentVariable("WORDMCP_DECISIONS", "off");
+        Assert.Contains("Decisions are off", BatchRunner.PrepareNativeBatch(batch, []).ErrorMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void NativeDecisionRequestsMatchTheManagedRequests()
     {
         using var environment = LoopbackDecisions();

@@ -413,19 +413,6 @@ internal sealed record CliParameter(
     public bool IsRequired => !HasDefaultValue && !IsNullable;
 }
 
-internal sealed class CliUsageException : Exception
-{
-    public CliUsageException(string message)
-        : base(message)
-    {
-    }
-
-    public CliUsageException(string message, Exception innerException)
-        : base(message, innerException)
-    {
-    }
-}
-
 internal static class ServiceJson
 {
     public static JsonSerializerOptions Options { get; } = new()
