@@ -57,7 +57,7 @@ public sealed class TextCommands : ITextCommands
             dynamic range = doc.Content;
             range.Collapse(ComInteropConstants.WdCollapseEnd);
 
-            if (newParagraph)
+            if (newParagraph && !WordDocuments.IsBlank(doc))
             {
                 range.InsertParagraphAfter();
                 range = doc.Content;

@@ -222,6 +222,24 @@ public sealed class WordSessionIntegrationTests : IDisposable
     }
 
     [Fact]
+    public void FirstParagraphAndAppendFillTheBlankNewDocument()
+    {
+        var paragraphs = new ParagraphCommands();
+        var added = _sessions.GetBatch(_sessions.Create(Path.Combine(_directory, "added.docx")).SessionId);
+
+        var first = paragraphs.Add(added, "First", style: "Heading 1");
+        paragraphs.Add(added, "Second");
+
+        Assert.Equal(1, first.Paragraph!.Index);
+        Assert.Equal(["First", "Second"], paragraphs.List(added).Paragraphs.Select(p => p.Text));
+
+        var appended = _sessions.GetBatch(_sessions.Create(Path.Combine(_directory, "appended.docx")).SessionId);
+        new TextCommands().Append(appended, "Only");
+
+        Assert.Equal(["Only"], paragraphs.List(appended).Paragraphs.Select(p => p.Text));
+    }
+
+    [Fact]
     public void GetBatch_ThrowsForClosedSession()
     {
         var path = Path.Combine(_directory, "closed.docx");

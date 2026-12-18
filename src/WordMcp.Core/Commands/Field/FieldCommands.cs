@@ -446,13 +446,7 @@ public sealed class FieldCommands : IFieldCommands
 
     private static dynamic ResolveInsertRange(dynamic doc, int? paragraphIndex)
     {
-        if (paragraphIndex is not int index)
-        {
-            dynamic start = doc.Content;
-            start.Collapse(ComInteropConstants.WdCollapseStart);
-            return start;
-        }
-
+        int index = paragraphIndex ?? 1;
         int total = (int)doc.Paragraphs.Count;
         if (index > total)
         {
@@ -461,7 +455,17 @@ public sealed class FieldCommands : IFieldCommands
                 $"Paragraph {index} does not exist. The document has {total} paragraph(s).");
         }
 
-        dynamic range = doc.Paragraphs[index].Range;
+        // A table placed into a paragraph with text takes that paragraph in, so a leading heading
+        // would vanish from its own table of contents; give the table an empty paragraph of its own.
+        dynamic paragraph = doc.Paragraphs[index];
+        if (WordConversions.CleanRangeText((string?)paragraph.Range.Text).Length > 0)
+        {
+            paragraph.Range.InsertParagraphBefore();
+            paragraph = doc.Paragraphs[index];
+            paragraph.Range.Style = WordStyles.Resolve("Normal");
+        }
+
+        dynamic range = paragraph.Range;
         range.Collapse(ComInteropConstants.WdCollapseStart);
         return range;
     }

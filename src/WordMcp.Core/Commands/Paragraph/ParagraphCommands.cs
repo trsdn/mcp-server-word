@@ -63,9 +63,13 @@ public sealed class ParagraphCommands : IParagraphCommands
         return batch.Execute((ctx, ct) =>
         {
             dynamic doc = ctx.Document;
-            dynamic range = doc.Content;
-            range.Collapse(ComInteropConstants.WdCollapseEnd);
-            range.InsertParagraphAfter();
+            // A new document already has one empty paragraph; fill it instead of leaving it above the text.
+            if (!WordDocuments.IsBlank(doc))
+            {
+                dynamic range = doc.Content;
+                range.Collapse(ComInteropConstants.WdCollapseEnd);
+                range.InsertParagraphAfter();
+            }
 
             int index = (int)doc.Paragraphs.Count;
             dynamic paragraph = doc.Paragraphs[index];
