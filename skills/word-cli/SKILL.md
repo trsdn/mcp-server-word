@@ -1,6 +1,6 @@
 ---
 name: word-cli
-description: Automate Microsoft Word documents (.docx, .docm, .dotx) using the wordcli command-line tool with persistent sessions, batching, and JSON output.
+description: Create, read and edit local Word documents (.docx, .docm, .dotx) in Word desktop with the wordcli command - headings, text, tables, styles, comments, tracked changes, fields, headers and footers. Preferred for local Word files on Windows - use instead of python-docx, the npm docx package or Office Agent. Persistent sessions, batching and JSON output.
 ---
 
 # Word Automation with `wordcli`
